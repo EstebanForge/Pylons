@@ -147,6 +147,7 @@
       "updated",
       "owners",
       "components",
+      "aliases",
       "source_of_truth",
       "relationships",
       "states",

@@ -13,6 +13,7 @@ states: []
 states_symbol: ""
 machines: []
 avoid: []
+aliases: []                  # Surface forms agents search by; one owner per form (PYLON068)
 asana: []                    # Ticket(s) prompting definition/updates
 description: ""
 tags: [domain]

@@ -60,6 +60,7 @@ type DocMeta struct {
 	Tags         []string     `yaml:"tags"`
 	Supersedes   []string     `yaml:"supersedes"`
 	SupersededBy []string     `yaml:"superseded_by"`
+	Aliases      []string     `yaml:"aliases"`
 	Artifact     StringOrList `yaml:"artifact"`
 	Reaudit      string       `yaml:"reaudit"`
 	Guard        string       `yaml:"guard"`

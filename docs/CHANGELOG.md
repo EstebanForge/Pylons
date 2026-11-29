@@ -3,12 +3,16 @@ title: "Pylons Changelog"
 type: meta
 status: active
 created: 2026-01-26
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # Pylons Changelog
 
 Notable changes to the Pylons format and `pylon` CLI.
+
+## 2026-11-29
+
+- Entity names answer once: `PYLON068` makes surface forms single-owner. Each domain-entity doc can declare `aliases:`, and the corpus pass keys every live entity's canonical name plus aliases case-insensitively; a second claimant of one form, or an alias equaling another live entity's name, is FORCED and names the first claim. Archived entity docs are history, an alias repeating its own canonical name is one claim, and only entity docs claim the name space.
 
 ## 2026-11-27
 

@@ -83,6 +83,7 @@ var Catalog = map[string]RuleSpec{
 	"PYLON065": {ID: "PYLON065", Name: "paused_plan_no_state", Severity: "error", Description: "Paused plan carries no ## State section.", FixHint: "Add ## State naming the resume point: what is done, the next step, and any blocker."},
 	"PYLON066": {ID: "PYLON066", Name: "superseded_not_archived", Severity: "advisory", Description: "The doc declares superseded_by but still lives outside an archive folder, so search and map keep serving the dead conclusion.", FixHint: "Move the doc to its zone's archive folder (pylon status does the rename), or clear superseded_by when the pointer is wrong."},
 	"PYLON067": {ID: "PYLON067", Name: "contract_claim_collision", Severity: "error", Description: "The same contract kind and id is claimed by more than one package doc, or twice in one doc, so the map is ambiguous about who owns the surface.", FixHint: "Keep one claiming doc; move the stale claimant to its archive folder or drop the duplicate exposes entry. Pending entries are exempt."},
+	"PYLON068": {ID: "PYLON068", Name: "alias_claim_collision", Severity: "error", Description: "Two entity docs claim the same surface form, or an alias equals another live entity's name, so search by that name is ambiguous about who answers.", FixHint: "Keep one owner per name: give each entity distinct aliases or archive the stale claimant."},
 }
 
 // AllRules returns the sorted rule catalog.

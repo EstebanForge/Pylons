@@ -3,7 +3,7 @@ title: "Pylons: Feature Guide"
 type: meta
 status: active
 created: 2026-11-20
-updated: 2026-11-27
+updated: 2026-11-29
 tags: [features, workflow, agents, developer-guide]
 ---
 
@@ -89,7 +89,8 @@ Every card answers in the same order: **What** names the feature, **The pain** n
 - **The pain**: "Membership", "plan", "tier", and "account" all sound interchangeable. Teams and agents mix them, and you get class names, database fields, and route parameters that name the same idea 3 different ways.
 - **How it works**: One term per concept. Documentation, plans, and reviews use the canonical term, so a `Membership` in the docs is the same `Membership` in the schema.
 - **How it works**: Each entity declares `avoid:` anti-terms: the near-synonyms that must not name the concept. Documentation, reviews, and generated code stay on the canonical term.
-- **Guard**: The closed value sets live in `manifests/vocabulary.json`. An entity with an empty `avoid:` list fires `PYLON039`.
+- **How it works**: Each entity may declare `aliases:` — the extra surface forms it answers to. Claims are case-insensitive: `MEMBER` and `member` are one claim.
+- **Guard**: The closed value sets live in `manifests/vocabulary.json`. An entity with an empty `avoid:` list fires `PYLON039`. One form answers for one entity: a second live claimant of a name or alias fails lint (`PYLON068`) and names the first claim. Archived claimants are history, not owners.
 
 #### Conventions (`conventions/`)
 

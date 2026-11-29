@@ -175,6 +175,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	findings = append(findings, scanPlanAndQuirkRules(kbRoot, docs, cfg, opts)...)
 	findings = append(findings, scanLifecycleRules(kbRoot, docs, cfg, opts.HasCode)...)
 	findings = append(findings, scanContractClaims(docs)...)
+	findings = append(findings, scanAliasClaims(docs)...)
 	findings = append(findings, scanMachineDeclarations(docs)...)
 	findings = append(findings, scanSecrets(rawDocs)...)
 	if opts.HasCode {
@@ -223,6 +224,45 @@ func scanContractClaims(docs []corpusDoc) []report.Finding {
 				continue
 			}
 			out = append(out, errFinding("PYLON067", d.rel, 1, "contract claim "+key+" duplicated; first claim: "+first.file))
+		}
+	}
+	return out
+}
+
+// scanAliasClaims keeps one owner per entity surface form. The canonical
+// name and the declared aliases are the identity surface agents search
+// by; a second live claimant makes the name ambiguous the same way a
+// duplicated contract id does. Claims key case-insensitively, archived
+// entity docs are history, and only entity docs claim the name space.
+func scanAliasClaims(docs []corpusDoc) []report.Finding {
+	type claim struct{ file string }
+	seen := map[string]claim{}
+	var out []report.Finding
+	for _, d := range docs {
+		if strings.Contains(d.rel, "/archive/") {
+			continue
+		}
+		if d.meta.Type != "domain-entity" {
+			continue
+		}
+		forms := append([]string{d.meta.Title}, d.meta.Aliases...)
+		for _, form := range forms {
+			form = strings.TrimSpace(form)
+			if form == "" {
+				continue
+			}
+			key := strings.ToLower(form)
+			first, dup := seen[key]
+			if !dup {
+				seen[key] = claim{file: d.rel}
+				continue
+			}
+			// A doc repeating its own canonical name in its alias list
+			// restates one claim, not a second owner.
+			if first.file == d.rel {
+				continue
+			}
+			out = append(out, errFinding("PYLON068", d.rel, 1, "entity name \""+form+"\" also claimed by "+first.file))
 		}
 	}
 	return out

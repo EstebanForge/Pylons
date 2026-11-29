@@ -446,5 +446,12 @@
     "severity": "error",
     "description": "The same contract kind and id is claimed by more than one package doc, or twice in one doc, so the map is ambiguous about who owns the surface.",
     "fix_hint": "Keep one claiming doc; move the stale claimant to its archive folder or drop the duplicate exposes entry. Pending entries are exempt."
+  },
+  {
+    "id": "PYLON068",
+    "name": "alias_claim_collision",
+    "severity": "error",
+    "description": "Two entity docs claim the same surface form, or an alias equals another live entity's name, so search by that name is ambiguous about who answers.",
+    "fix_hint": "Keep one owner per name: give each entity distinct aliases or archive the stale claimant."
   }
 ]

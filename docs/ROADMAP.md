@@ -128,7 +128,7 @@ Agreed 2026-11-26 and deferred. Nothing here is scheduled. These items extend st
 
 ### runtime-enforcement-and-recall
 
-Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts or asks: command-time enforcement for quirk rules, staleness judged by references instead of dates, a receipt of what the ledger served, a sweep that flags the live records left holding a dead premise, and a name rule that keeps one surface form answering for one entity. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.
+Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts or asks: command-time enforcement for quirk rules, staleness judged by references instead of dates, a receipt of what the ledger served, a sweep that flags the live records left holding a dead premise. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.
 
 #### enforced-quirks
 - **Problem**: A quirk can claim a guard, and `pylon context` injects quirks as advice, but nothing in the ledger stops a command at the moment it runs. "Never force-push" informs. It does not enforce. The git gates cover commits and pushes only.
@@ -180,18 +180,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 - **Known limits**: A doc that names a dead decision in prose with no `links:` entry is invisible. If a consumption key for contracts lands later, the sweep extends to it.
 - **Not in scope**: Transitive closure, auto-archiving dependents, a `needs_review` status, link rewriting.
 - **Needs**: Nothing. The supersedes keys parse today and the corpus pass shape exists.
-
-#### alias-claim-collision
-- **Problem**: A contract id has one owner: the contract-claim rule flags a second claimant. Entity names have no such rule. Two domain-entity docs can declare the same alias, or an alias can equal another entity's canonical name, and a reader or an agent who searches by that name lands on two owners or the wrong one. Nothing deterministic signals that a name split. The domain-entity zone with anti-term lists exists to dogfood it.
-- **Design**: A corpus pass beside the contract-claim pass. Each entity doc claims the surface forms it answers to: its canonical name plus the alias list its frontmatter declares. Claims key case-insensitively on the name string. The second and later claimant of one form draws a finding naming the first claim, the same shape as the contract-claim rule. An alias equal to another live entity's canonical name draws the same finding. Archived entity docs are exempt: an archived claimant is history, not an owner.
-- **Choice**: Error grade, like the contract-claim rule: one name answers for one entity or the name is wrong. Advisory was rejected; a surviving duplicate keeps answering queries with the wrong owner.
-- **Where it runs**: The lint order, beside the contract-claim pass, skipped under `ChangedOnly`, honoring `exclude:` globs and the root skip list.
-- **Baseline**: Ordinary findings: baselinable, so a team can accept a documented shared form while it separates the names.
-- **Tests**: Fail first on two entity docs declaring one alias, on an alias equal to a live entity's canonical name, and on a case-spelling duplicate (`Membership` against `membership`). Stay silent on: each entity owning distinct aliases, an alias equal to the claiming doc's own canonical name, an archived doc claiming a live entity's name, and entity docs with no alias list.
-- **False blocks**: Two distinct entities that genuinely answer to one surface term. The remedy is naming, not code: give each its own alias, since search cannot disambiguate a shared form. The finding names both docs, so the fix is one review away.
-- **Known limits**: Only declared claims count. A prose mention of another entity's name is not a claim, the same boundary the invalidation sweep draws for links. Matching is exact after case folding: no stemming, no fuzzy forms.
-- **Not in scope**: Contract ids (the contract-claim rule's lane), term-linking or anti-term semantics, renaming tools, fuzzy matching.
-- **Needs**: An `aliases:` list key for entity docs, registered for the entity type and mirrored in the payload template like every key. A ledger whose templates declare no alias list keeps the rule dormant, and the ledger-templates feature makes adopting it a template edit, not an engine change. The corpus pass shape exists.
 
 ### adoption-and-interop
 
