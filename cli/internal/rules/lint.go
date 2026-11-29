@@ -177,7 +177,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	findings = append(findings, scanContractClaims(docs)...)
 	findings = append(findings, scanAliasClaims(docs)...)
 	if !opts.ChangedOnly {
-		findings = append(findings, scanInvalidationSweep(docs, cfg.Schemes)...)
+		findings = append(findings, scanInvalidationSweep(docs)...)
 	}
 	findings = append(findings, scanMachineDeclarations(docs)...)
 	findings = append(findings, scanSecrets(rawDocs)...)
@@ -281,11 +281,11 @@ func scanAliasClaims(docs []corpusDoc) []report.Finding {
 // both directions named: one side alone loses the replacement chain.
 // Prose mentions are not edges, and transitive closure stays out: one
 // dead premise would flood the chain and hide the doc to fix first.
-func scanInvalidationSweep(docs []corpusDoc, schemes []string) []report.Finding {
+func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
+	// pylon is the only scheme the engine resolves; declared schemes
+	// are grammar-check-only by the pylons.yaml contract, so a legacy
+	// URI must never become a sweep edge.
 	ledgerScheme := map[string]bool{"pylon": true}
-	for _, sc := range schemes {
-		ledgerScheme[sc] = true
-	}
 	deadRel := map[string]string{}
 	byRel := map[string]corpusDoc{}
 	stemRels := map[string][]string{}
@@ -342,7 +342,7 @@ func scanInvalidationSweep(docs []corpusDoc, schemes []string) []report.Finding 
 			return "", false
 		}
 		if i := strings.Index(p, "://"); i >= 0 {
-			if !ledgerScheme[p[:i]] {
+			if !ledgerScheme[strings.ToLower(p[:i])] {
 				return "", false
 			}
 			p = p[i+3:]
@@ -361,14 +361,21 @@ func scanInvalidationSweep(docs []corpusDoc, schemes []string) []report.Finding 
 			filepath.ToSlash(filepath.Join(filepath.Dir(fromDir), p)),
 			filepath.ToSlash(p),
 		}
-		if !strings.HasSuffix(p, ".md") {
-			seg := p
-			if i := strings.LastIndexByte(p, '/'); i >= 0 {
-				seg = p[i+1:]
-			}
-			if len(stemRels[seg]) == 1 {
-				cands = append(cands, stemRels[seg][0])
-			}
+		// The path's own .md spelling beats any stem guess: an
+		// extensionless path stays a path even when its last segment
+		// names other docs.
+		for _, base := range []string{
+			filepath.ToSlash(filepath.Join(fromDir, p)),
+			filepath.ToSlash(filepath.Join(fromDir, "archive", p)),
+			filepath.ToSlash(filepath.Join(filepath.Dir(fromDir), p)),
+			filepath.ToSlash(p),
+		} {
+			cands = append(cands, base+".md")
+		}
+		// A bare token (no slash, no suffix) may name a doc by stem,
+		// but only when exactly one doc holds that stem.
+		if !strings.Contains(p, "/") && !strings.HasSuffix(p, ".md") && len(stemRels[p]) == 1 {
+			cands = append(cands, stemRels[p][0])
 		}
 		for _, c := range cands {
 			if _, ok := byRel[c]; ok {

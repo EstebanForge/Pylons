@@ -181,7 +181,7 @@ func TestLintSweepResolutionAndLivePreference(t *testing.T) {
 		}
 		return fm + "tags: []\n---\n\nDecision body.\n"
 	}
-	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
+	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: [legacy]\n")
 	// A live twin outranks its archived same-name twin.
 	write(filepath.Join("packages", "app.md"), pkg("app", "active", []string{"twin"}))
 	write(filepath.Join("packages", "twin.md"), pkg("twin", "active", nil))
@@ -190,11 +190,18 @@ func TestLintSweepResolutionAndLivePreference(t *testing.T) {
 	write(filepath.Join("decisions", "scheme-link.md"), dec("Scheme link", []string{"pylon://decisions/archive/old-dec.md"}))
 	write(filepath.Join("decisions", "fragment-link.md"), dec("Fragment link", []string{"decisions/archive/old-dec.md#section"}))
 	write(filepath.Join("decisions", "dup-link.md"), dec("Dup link", []string{"decisions/archive/old-dec.md", "pylon://decisions/archive/old-dec.md"}))
-	// Foreign schemes and ambiguous stems are not edges.
-	write(filepath.Join("decisions", "https-link.md"), dec("Https link", []string{"https://host/decisions/archive/old-dec.md"}))
-	write(filepath.Join("decisions", "repo-link.md"), dec("Repo link", []string{"repo://pkg/path.md"}))
+	// Foreign schemes and ambiguous stems are not edges. The scheme
+	// refs point at the real archive doc, so they would flag without
+	// the scheme gate.
+	write(filepath.Join("decisions", "https-link.md"), dec("Https link", []string{"https://decisions/archive/old-dec.md"}))
+	write(filepath.Join("decisions", "repo-link.md"), dec("Repo link", []string{"repo://decisions/archive/old-dec.md"}))
 	write(filepath.Join("decisions", "ambiguous-stem.md"), dec("Ambiguous stem", []string{"twin"}))
+	write(filepath.Join("decisions", "wrong-prefix.md"), dec("Wrong prefix", []string{"decisionz/old-dec"}))
+	write(filepath.Join("decisions", "archive-extless.md"), dec("Archive extless", []string{"packages/archive/twin"}))
 	write(filepath.Join("decisions", "archive", "old-dec.md"), dec("Old dec", nil))
+	// Declared schemes are grammar-check-only for every rule: the
+	// sweep never resolves them, whatever pylons.yaml declares.
+	write(filepath.Join("decisions", "legacy-link.md"), dec("Legacy link", []string{"legacy://decisions/archive/old-dec.md"}))
 
 	hits := map[string]string{}
 	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
@@ -206,6 +213,7 @@ func TestLintSweepResolutionAndLivePreference(t *testing.T) {
 		filepath.Join("decisions", "scheme-link.md"),
 		filepath.Join("decisions", "fragment-link.md"),
 		filepath.Join("decisions", "dup-link.md"),
+		filepath.Join("decisions", "archive-extless.md"),
 	} {
 		msg, ok := hits[want]
 		if !ok {
@@ -222,6 +230,8 @@ func TestLintSweepResolutionAndLivePreference(t *testing.T) {
 		filepath.Join("packages", "app.md"),
 		filepath.Join("decisions", "https-link.md"),
 		filepath.Join("decisions", "repo-link.md"),
+		filepath.Join("decisions", "legacy-link.md"),
+		filepath.Join("decisions", "wrong-prefix.md"),
 		filepath.Join("decisions", "ambiguous-stem.md"),
 	} {
 		if msg, ok := hits[quiet]; ok {
@@ -235,6 +245,7 @@ func TestLintSweepResolutionAndLivePreference(t *testing.T) {
 // and an entry that resolves nowhere reads as unknown, never as a
 // missing back-link.
 func TestLintSweepArchivedPairResolution(t *testing.T) {
+	var foundHeir string
 	kb := t.TempDir()
 	write := func(rel, body string) {
 		t.Helper()
@@ -263,10 +274,28 @@ func TestLintSweepArchivedPairResolution(t *testing.T) {
 	// An entry that resolves nowhere is unknown, not a missing side.
 	write(filepath.Join("decisions", "claims-gone.md"), dec("Claims gone", "", "archive/gone-ref.md"))
 	write(filepath.Join("decisions", "archive", "gone-ref.md"), dec("Gone ref", "vanished.md", ""))
+	// Parent-directory discriminator: lone-old's back-link resolves
+	// only through the parent candidate, and the successor it names
+	// never names it back, so the pair fires on the successor alone.
+	write(filepath.Join("decisions", "orphan-heir.md"), dec("Orphan heir", "", ""))
+	write(filepath.Join("decisions", "archive", "lone-old.md"), dec("Lone old", "orphan-heir.md", ""))
+	// A moved pair whose both sides resolve stays silent.
+	write(filepath.Join("decisions", "heir.md"), dec("Heir", "", "archive/heir-old.md"))
+	write(filepath.Join("decisions", "archive", "heir-old.md"), dec("Heir old", "heir.md", ""))
 
 	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
 		if f.RuleID == "PYLON070" {
+			if f.File == filepath.Join("decisions", "orphan-heir.md") {
+				foundHeir = f.Message
+				continue
+			}
 			t.Fatalf("PYLON070 fired on %s, want silent: %q", f.File, f.Message)
 		}
+	}
+	if foundHeir == "" {
+		t.Fatal("PYLON070 missing on decisions/heir.md: the parent-directory candidate is not discriminated")
+	}
+	if !strings.Contains(foundHeir, "archive/lone-old.md") {
+		t.Fatalf("orphan-heir finding names the wrong counterpart: %q", foundHeir)
 	}
 }
