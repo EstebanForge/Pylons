@@ -90,7 +90,7 @@ Every card answers in the same order: **What** names the feature, **The pain** n
 - **How it works**: One term per concept. Documentation, plans, and reviews use the canonical term, so a `Membership` in the docs is the same `Membership` in the schema.
 - **How it works**: Each entity declares `avoid:` anti-terms: the near-synonyms that must not name the concept. Documentation, reviews, and generated code stay on the canonical term.
 - **How it works**: Each entity may declare `aliases:` — the extra surface forms it answers to. Claims are case-insensitive: `MEMBER` and `member` are one claim.
-- **Guard**: The closed value sets live in `manifests/vocabulary.json`. An entity with an empty `avoid:` list fires `PYLON039`. One form answers for one entity: a second live claimant of a name or alias fails lint (`PYLON068`) and names the first claim. Archived claimants are history, not owners.
+- **Guard**: The closed value sets live in `manifests/vocabulary.json`. An entity with an empty `avoid:` list fires `PYLON039`. One form answers for one entity: a second live claimant of a name or alias fails lint (`PYLON068`) and names the first claim. Archived or superseded claimants are history, not owners.
 
 #### Conventions (`conventions/`)
 
@@ -154,7 +154,7 @@ Every incident has 2 costs: the outage and the relearning. The features in this 
 - **The pain**: Architectural churn. Teams and agents re-propose patterns that were already evaluated and rejected, and senior people re-litigate settled questions.
 - **How it works**: The decision history is an append-only ledger. Proposals start in `decisions/proposals/`; accepted records are numbered `DNNNN-<slug>.md` (`PYLON010`). Superseded records move to `decisions/archive/`, dated and readable, so the "why" behind the platform stays answerable.
 - **For agents**: The ledger stops agents from re-arguing settled choices with fresh confidence on every run.
-- **Guard**: Lint enforces the numbering, statuses, and archive placement. A record that declares `superseded_by` while still outside `archive/` fires `PYLON066`: search and map serve non-archived docs, so the dead conclusion would keep answering queries. The invalidation sweep walks explicit edges one hop: a live record whose `links:` or `depends_on:` still resolves to a dead record fires `PYLON069` (prose mentions are not edges, and a two-hop path stays silent). The supersession pair must name both directions: `supersedes:` without the matching `superseded_by:` back, or the reverse, fires `PYLON070` on the doc missing its side.
+- **Guard**: Lint enforces the numbering, statuses, and archive placement. A record that declares `superseded_by` while still outside `archive/` fires `PYLON066`: search and map serve non-archived docs, so the dead conclusion would keep answering queries. The invalidation sweep walks explicit edges one hop: a live record whose `links:` or `depends_on:` still resolves to a dead record fires `PYLON069` (prose mentions are not edges, and a two-hop path stays silent). The supersession pair must name both directions: `supersedes:` without the matching `superseded_by:` back, or the reverse, fires `PYLON070` on the doc missing its side. A reference that resolves nowhere is unknown.
 
 #### Tickets (`tickets/`)
 
