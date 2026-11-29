@@ -37,7 +37,7 @@ Usage:
   pylon contract <plan>  [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
   pylon check <paths...> [--plan <plan>] [--stop-block] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon brief            [--budget <lines>] [--format=human|json] [--json] [--pylons <path>]
-  pylon import <file.md>... [--type <t>] [--name <kebab>] [--write] [--pylons <path>]
+  pylon import <file.md>... [--type <t>] [--name <kebab>] [--profile okf] [--write] [--pylons <path>]
   pylon context <paths...> [--plan <plan>] [--preamble] [--format=human|json] [--json] [--pylons <path>]
   pylon context --diff-since <ref> [--manifest] [--format=human|json] [--json] [--pylons <path>]
   pylon context --graph <package> [--depth N] [--format=human|json] [--json] [--pylons <path>]
@@ -164,6 +164,7 @@ func run(args []string) int {
 	briefBudget := 4
 	importWrite := false
 	importName := ""
+	importProfile := ""
 	var rest []string
 	var cmd string
 
@@ -231,7 +232,7 @@ func run(args []string) int {
 			syncDetached = true
 		case strings.HasPrefix(arg, "--format="):
 			format = report.Format(strings.TrimPrefix(arg, "--format="))
-		case arg == "--format" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name":
+		case arg == "--format" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile":
 			if i+1 >= len(args) {
 				fmt.Fprintf(os.Stderr, "pylon: flag %s requires a value\n", arg)
 				return 2
@@ -301,6 +302,8 @@ func run(args []string) int {
 				briefBudget = n
 			case "--name":
 				importName = val
+			case "--profile":
+				importProfile = val
 			case "--shape":
 				retroShape = val
 			case "--release-version":
@@ -853,7 +856,11 @@ func run(args []string) int {
 		return cmdNew(kbRoot, rest[0], rest[1], newTitle, newNumbered)
 
 	case "import":
-		return cmdImport(kbRoot, importWrite, mapType, importName, rest)
+		if importProfile != "" && importProfile != "okf" {
+			fmt.Fprintf(os.Stderr, "pylon: unknown import profile %q; valid profiles: okf\n", importProfile)
+			return 2
+		}
+		return cmdImport(kbRoot, importWrite, mapType, importName, importProfile, rest)
 
 	case "gate":
 		if len(rest) == 0 {

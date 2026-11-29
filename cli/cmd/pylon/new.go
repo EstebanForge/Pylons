@@ -148,7 +148,7 @@ func cmdNew(kbRoot, docType, name, title string, numbered bool) int {
 		fmt.Fprintf(os.Stderr, "pylon: the title must be printable text without control characters\n")
 		return 2
 	}
-	out, err := fillNewFrontMatter(string(data), spec, title)
+	out, err := fillNewFrontMatter(string(data), spec, title, "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: the %s template is malformed: %v\n", spec.typ, err)
 		return 2
@@ -201,7 +201,10 @@ func humanizeName(name string) string {
 // document that cannot pass its own lint.
 var newMissingKeyError = errors.New("template frontmatter is missing a mechanical key")
 
-func fillNewFrontMatter(template string, spec *newDocType, title string) (string, error) {
+func fillNewFrontMatter(template string, spec *newDocType, title, status string) (string, error) {
+	if status == "" {
+		status = spec.status
+	}
 	today := time.Now().Format("2006-01-02")
 	if !strings.HasPrefix(template, "---\n") {
 		return "", newMissingKeyError
@@ -227,7 +230,7 @@ func fillNewFrontMatter(template string, spec *newDocType, title string) (string
 		case "type":
 			line = "type: " + spec.typ
 		case "status":
-			line = "status: " + spec.status
+			line = "status: " + status
 		case "created":
 			line = "created: " + today
 		case "updated":

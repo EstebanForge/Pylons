@@ -108,3 +108,153 @@ func TestImportScaffolder(t *testing.T) {
 		t.Fatalf("renamed plan must land in the plan zone: %v", err)
 	}
 }
+
+// pylon import --profile okf adopts Open Knowledge Format records:
+// a fixed type table maps them onto ledger types (unknown to
+// reference), draft becomes proposed, every other status falls to the
+// type default with the original recorded, counterpart-less keys land
+// in one fenced body block, and the body stays verbatim.
+func TestImportOkfProfile(t *testing.T) {
+	kb := newSandboxKB(t)
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(kb, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
+	tmp := t.TempDir()
+	src := func(name, fm string) string {
+		t.Helper()
+		p := filepath.Join(tmp, name)
+		body := ""
+		if fm != "" {
+			body = "---\n" + fm + "\n---\n"
+		}
+		body += "# Heading\n\nOriginal body kept verbatim.\n"
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// A source with no frontmatter is not an OKF document.
+	bare := src("bare.md", "")
+	code, out, _ := runPylon(t, kb, "import", "--profile", "okf", bare)
+	if code != 0 {
+		t.Fatalf("dry run must exit 0, got %d", code)
+	}
+	if !strings.Contains(out, "refused") || !strings.Contains(out, "frontmatter") {
+		t.Fatalf("bare markdown must be refused with the reason, got:\n%s", out)
+	}
+	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", bare)
+	if code != 1 {
+		t.Fatalf("bare markdown must fail the write, got %d", code)
+	}
+
+	concept := src("concept.md", "type: concept\ntitle: Member entity")
+
+	full := src("cache.md", `type: decision
+status: draft
+title: Cache invalidation policy
+description: How the cache lets go of stale entries.
+tags: [cache, policy]
+sources:
+  - id: memo-1
+    resource: https://example.com/memo
+  - id: memo-2
+generated:
+  actor: agent/claude`)
+	unknown := src("computation.md", "type: attested-computation\ntitle: Computation record")
+	deprecated := src("deprecated.md", "type: reference\nstatus: deprecated\ntitle: Old reference")
+	draftPlan := src("feature-imported.md", "type: plan\nstatus: draft\ntitle: Imported plan")
+
+	// Dry-run prints the mapping and writes nothing.
+	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", full, unknown, deprecated, draftPlan)
+	if code != 0 {
+		t.Fatalf("dry run must exit 0, got %d: %s", code, out)
+	}
+	for _, want := range []string{
+		"okf decision -> decision",
+		"draft -> proposed",
+		"okf attested-computation -> reference",
+		"deprecated -> active",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("mapping table must carry %q, got:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(kb, "decisions", "proposals", "cache.md")); !os.IsNotExist(err) {
+		t.Fatal("dry run must not write")
+	}
+
+	// --write maps every record.
+	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", full, unknown, deprecated, draftPlan)
+	if code != 0 {
+		t.Fatalf("import --write must exit 0, got %d: %s", code, out)
+	}
+	read := func(rel string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(kb, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		return string(b)
+	}
+	dec := read(filepath.Join("decisions", "proposals", "cache.md"))
+	for _, want := range []string{
+		"type: decision",
+		"status: proposed",
+		`title: "Cache invalidation policy"`,
+		"description: How the cache lets go of stale entries.",
+		"tags:",
+		"cache",
+		"sources:",
+		"https://example.com/memo",
+	} {
+		if !strings.Contains(dec, want) {
+			t.Fatalf("decision import must carry %q, got:\n%s", want, dec)
+		}
+	}
+	// The resource-less entry and the counterpart-less keys land in
+	// the fenced block; the body survives verbatim after it.
+	if !strings.Contains(dec, "id: memo-2") || !strings.Contains(dec, "generated") || !strings.Contains(dec, "actor: agent/claude") {
+		t.Fatalf("unmapped keys must be recorded in the body block, got:\n%s", dec)
+	}
+	fence := strings.Index(dec, "```yaml")
+	if fence < 0 {
+		t.Fatalf("imported decision must carry the fenced block, got:\n%s", dec)
+	}
+	if !strings.Contains(dec[fence:], "Original body kept verbatim.") {
+		t.Fatalf("body must survive after the block, got:\n%s", dec)
+	}
+
+	ref := read(filepath.Join("references", "computation.md"))
+	if !strings.Contains(ref, "type: reference") || !strings.Contains(ref, "attested-computation") {
+		t.Fatalf("unknown okf type must land as reference with the original recorded, got:\n%s", ref)
+	}
+
+	old := read(filepath.Join("references", "deprecated.md"))
+	if !strings.Contains(old, "status: active") || !strings.Contains(old, "status: deprecated") {
+		t.Fatalf("deprecated must fall to the type default with the okf status recorded, got:\n%s", old)
+	}
+
+	plan := read(filepath.Join("plans", "proposals", "feature-imported.md"))
+	if !strings.Contains(plan, "type: plan") || !strings.Contains(plan, "status: proposed") {
+		t.Fatalf("draft plan must land proposed, got:\n%s", plan)
+	}
+
+	// --type overrides the table and the original type is recorded.
+	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", "--type", "package", concept)
+	if code != 0 {
+		t.Fatalf("override import must exit 0, got %d: %s", code, out)
+	}
+	pkg := read(filepath.Join("packages", "concept.md"))
+	if !strings.Contains(pkg, "type: package") || !strings.Contains(pkg, "type: concept") {
+		t.Fatalf("--type override must win over the table with the original recorded, got:\n%s", pkg)
+	}
+}

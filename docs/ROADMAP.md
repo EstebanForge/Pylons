@@ -167,20 +167,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 - **Not in scope**: Transcript capture, telemetry export, a viewer or server, agent-behavior scoring.
 - **Needs**: Nothing.
 
-### adoption-and-interop
-
-Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items let a ledger adopt records written for the file-based knowledge formats that formed around the same artifact class, starting with the Open Knowledge Format (OKF, v0.2). The ledger adopts the records and judges them under its own rules; it never adopts the format's permissiveness (unknown keys tolerated, broken links blessed, trust advisory). One line of positioning: the bundle format makes a corpus self-describing; Pylons makes it self-enforcing. Code paths are left out on purpose; read the engine first.
-
-#### okf-import
-- **Problem**: `pylon import` scaffolds bare markdown and skips files that already carry valid frontmatter, so OKF-shaped material lands either unwrapped or untouched, and nothing maps its provenance and lifecycle keys onto the ledger's. The two formats share an artifact class and oppose a philosophy: OKF standardizes exchange and judges nothing; Pylons judges truth. Adoption must take the records and refuse the permissiveness.
-- **Design**: An import profile selected with `--profile okf`. One static map, versioned against OKF 0.2: `type:` maps through a fixed table to a ledger type, unknown values to `reference` with the original value recorded in the body header; `description:` and `tags:` map through unchanged; `sources:` entries map to ledger `sources:` entries keeping `resource` verbatim (URLs stay URLs; `repo://` stays reserved for real registrations); `status:` maps `draft` to `proposed`, and `stable` and `deprecated` fall through to the target type's default status with the OKF status recorded in the body. Keys with no ledger counterpart (`generated`, `verified`, `stale_after`, the attested-computation fields) are never invented into frontmatter: the importer records them as one fenced block at the top of the body, so nothing drops silently. `--type` and `--name` keep their current meaning and override the map.
-- **Rules**: The importer never validates a bundle for OKF conformance; that is OKF tooling's job. Imported docs become ordinary ledger docs: every rule judges them from the first lint, and proof keys stay empty until a human or the strict-proof work fills them. Dry-run prints the per-file mapping before any `--write`.
-- **Tests**: Fail first on a file whose OKF `sources:` entries lose their `resource` at import, and on an unknown `type:` mapping to anything but `reference`. Pass on: a `draft` plan landing in `plans/proposals/` as `proposed`; a deprecated doc landing at the type's default status with the OKF status in the body block; dry-run exiting 0 with the mapping table and writing nothing; a body byte-identical apart from the recorded block.
-- **False blocks**: None at import. Bundle-relative links (`/tables/x.md`) survive into the body, and the normal link checks flag them after import; fixing targets is the designed post-import step, not a defect.
-- **Known limits**: OKF per-claim footnote attribution and Attested Computation contracts have no ledger counterpart; they stay as prose. `verified:` trust events are recorded, never trusted: a human-reviewed OKF doc is unverified until the ledger's own proof keys say so.
-- **Not in scope**: OKF export, conformance checking, trust-tier computation, a permissive lint mode for OKF keys.
-- **Needs**: Nothing. `pylon import` exists with dry-run default, `--write`, `--type`, and `--name`.
-
 ## Explicitly Not Adopted
 
 - **Hosted context runtime.** The agent harness owns sessions. No external portal dependency.
