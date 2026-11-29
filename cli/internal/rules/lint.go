@@ -177,7 +177,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	findings = append(findings, scanContractClaims(docs)...)
 	findings = append(findings, scanAliasClaims(docs)...)
 	if !opts.ChangedOnly {
-		findings = append(findings, scanInvalidationSweep(docs)...)
+		findings = append(findings, scanInvalidationSweep(docs, cfg.Schemes)...)
 	}
 	findings = append(findings, scanMachineDeclarations(docs)...)
 	findings = append(findings, scanSecrets(rawDocs)...)
@@ -242,7 +242,10 @@ func scanAliasClaims(docs []corpusDoc) []report.Finding {
 	seen := map[string]claim{}
 	var out []report.Finding
 	for _, d := range docs {
-		if strings.Contains(d.rel, "/archive/") {
+		// The same dead set the invalidation sweep uses: history stops
+		// owning its name, so a successor claims the form without a
+		// FORCED collision against a renamed-out predecessor.
+		if strings.Contains(d.rel, "/archive/") || d.meta.Status == "superseded" || len(d.meta.SupersededBy) > 0 {
 			continue
 		}
 		if d.meta.Type != "domain-entity" {
@@ -278,24 +281,26 @@ func scanAliasClaims(docs []corpusDoc) []report.Finding {
 // both directions named: one side alone loses the replacement chain.
 // Prose mentions are not edges, and transitive closure stays out: one
 // dead premise would flood the chain and hide the doc to fix first.
-func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
+func scanInvalidationSweep(docs []corpusDoc, schemes []string) []report.Finding {
+	ledgerScheme := map[string]bool{"pylon": true}
+	for _, sc := range schemes {
+		ledgerScheme[sc] = true
+	}
 	deadRel := map[string]string{}
 	byRel := map[string]corpusDoc{}
-	byStem := map[string]string{}
-	pkgName := map[string]string{}
+	stemRels := map[string][]string{}
+	pkgNameRels := map[string][]string{}
 	live := map[string]bool{}
 	for _, d := range docs {
 		byRel[d.rel] = d
-		byStem[strings.TrimSuffix(filepath.Base(d.rel), ".md")] = d.rel
+		stemRels[strings.TrimSuffix(filepath.Base(d.rel), ".md")] = append(stemRels[strings.TrimSuffix(filepath.Base(d.rel), ".md")], d.rel)
 		var fm resolve.PackageFrontMatter
 		if resolve.ParsePackageFrontMatter(d.content, &fm) && fm.Type == "package" {
 			name := fm.Package
 			if name == "" {
 				name = strings.TrimSuffix(filepath.Base(d.rel), ".md")
 			}
-			if _, exists := pkgName[name]; !exists {
-				pkgName[name] = d.rel
-			}
+			pkgNameRels[name] = append(pkgNameRels[name], d.rel)
 		}
 		switch {
 		case strings.Contains(d.rel, "/archive/"):
@@ -308,17 +313,42 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 			live[d.rel] = true
 		}
 	}
+	// A package name with both a live and an archived holder resolves
+	// to the live one: the archived copy is history, and archive-then-
+	// recreate is the normal lifecycle, not a dead premise.
+	pkgLive := map[string]string{}
+	pkgDead := map[string]string{}
+	for name, rels := range pkgNameRels {
+		for _, rel := range rels {
+			if live[rel] {
+				pkgLive[name] = rel
+				break
+			}
+		}
+		if _, hasLive := pkgLive[name]; !hasLive {
+			pkgDead[name] = rels[0]
+		}
+	}
 	// resolveRef maps one frontmatter reference (a links entry, a
 	// supersedes or superseded_by filename, a scheme URI) onto the
-	// corpus path it names. Candidates: doc-dir relative, the doc's
-	// archive sibling, ledger-root relative, then the bare stem.
+	// corpus path it names. Only ledger schemes (declared plus pylon)
+	// resolve; fragments and queries strip; candidates: doc-dir
+	// relative, the doc's archive sibling, the parent directory (a
+	// pre-archive-move spelling), ledger-root relative, then the bare
+	// stem when it names exactly one doc.
 	resolveRef := func(ref, fromRel string) (string, bool) {
 		p := strings.TrimSpace(ref)
 		if p == "" {
 			return "", false
 		}
 		if i := strings.Index(p, "://"); i >= 0 {
+			if !ledgerScheme[p[:i]] {
+				return "", false
+			}
 			p = p[i+3:]
+		}
+		if i := strings.IndexAny(p, "#?"); i >= 0 {
+			p = p[:i]
 		}
 		p = strings.TrimPrefix(p, "/")
 		if p == "" {
@@ -328,10 +358,17 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 		cands := []string{
 			filepath.ToSlash(filepath.Join(fromDir, p)),
 			filepath.ToSlash(filepath.Join(fromDir, "archive", p)),
+			filepath.ToSlash(filepath.Join(filepath.Dir(fromDir), p)),
 			filepath.ToSlash(p),
 		}
-		if !strings.Contains(p, "/") && !strings.HasSuffix(p, ".md") {
-			cands = append(cands, byStem[p])
+		if !strings.HasSuffix(p, ".md") {
+			seg := p
+			if i := strings.LastIndexByte(p, '/'); i >= 0 {
+				seg = p[i+1:]
+			}
+			if len(stemRels[seg]) == 1 {
+				cands = append(cands, stemRels[seg][0])
+			}
 		}
 		for _, c := range cands {
 			if _, ok := byRel[c]; ok {
@@ -346,19 +383,31 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 			continue
 		}
 		var held []string
+		heldSeen := map[string]bool{}
+		hold := func(name, rel string) {
+			if heldSeen[rel] {
+				return
+			}
+			heldSeen[rel] = true
+			held = append(held, name+" ("+deadRel[rel]+")")
+		}
 		for _, l := range d.meta.Links {
 			if rel, ok := resolveRef(l, d.rel); ok {
-				if reason, dead := deadRel[rel]; dead {
-					held = append(held, rel+" ("+reason+")")
+				if _, dead := deadRel[rel]; dead {
+					hold(rel, rel)
 				}
 			}
 		}
 		var fm resolve.PackageFrontMatter
 		if resolve.ParsePackageFrontMatter(d.content, &fm) && fm.Type == "package" {
 			for _, dep := range fm.DependsOn {
-				if rel, ok := pkgName[strings.TrimSpace(dep)]; ok {
-					if reason, dead := deadRel[rel]; dead {
-						held = append(held, dep+" ("+reason+")")
+				dep = strings.TrimSpace(dep)
+				if _, isLive := pkgLive[dep]; isLive {
+					continue
+				}
+				if rel, isDead := pkgDead[dep]; isDead {
+					if _, dead := deadRel[rel]; dead {
+						hold(dep, rel)
 					}
 				}
 			}
@@ -367,23 +416,34 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 			out = append(out, advisoryFinding("PYLON069", d.rel, 1, "still holds dead premise: "+strings.Join(held, "; ")))
 		}
 	}
-	supersedesTo := func(d corpusDoc) map[string]bool {
+	// supersedesTo and supersededByTo report whether every entry
+	// resolved: an unresolved reference is unknown, never a missing
+	// back-link, or a moved archive would take the blame.
+	supersedesTo := func(d corpusDoc) (map[string]bool, bool) {
 		m := map[string]bool{}
+		ok := true
 		for _, e := range d.meta.Supersedes {
-			if rel, ok := resolveRef(e, d.rel); ok {
-				m[rel] = true
+			rel, resolved := resolveRef(e, d.rel)
+			if !resolved {
+				ok = false
+				continue
 			}
+			m[rel] = true
 		}
-		return m
+		return m, ok
 	}
-	supersededByTo := func(d corpusDoc) map[string]bool {
+	supersededByTo := func(d corpusDoc) (map[string]bool, bool) {
 		m := map[string]bool{}
+		ok := true
 		for _, e := range d.meta.SupersededBy {
-			if rel, ok := resolveRef(e, d.rel); ok {
-				m[rel] = true
+			rel, resolved := resolveRef(e, d.rel)
+			if !resolved {
+				ok = false
+				continue
 			}
+			m[rel] = true
 		}
-		return m
+		return m, ok
 	}
 	seenPair := map[string]bool{}
 	pairFinding := func(file, msg string) {
@@ -401,7 +461,11 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 				continue
 			}
 			a, found := byRel[aRel]
-			if !found || supersedesTo(a)[b.rel] {
+			if !found || a.rel == b.rel {
+				continue
+			}
+			aTo, resolved := supersedesTo(a)
+			if !resolved || aTo[b.rel] {
 				continue
 			}
 			pairFinding(a.rel, "superseded_by from "+b.rel+" names this doc but supersedes does not name it back")
@@ -411,11 +475,15 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 			if !ok {
 				continue
 			}
-			s, found := byRel[sRel]
-			if !found || supersededByTo(s)[b.rel] {
+			sDoc, found := byRel[sRel]
+			if !found || sDoc.rel == b.rel {
 				continue
 			}
-			pairFinding(s.rel, "supersedes names "+b.rel+" but its superseded_by does not name this doc back")
+			sTo, resolved := supersededByTo(sDoc)
+			if !resolved || sTo[b.rel] {
+				continue
+			}
+			pairFinding(sDoc.rel, "supersedes names "+b.rel+" but its superseded_by does not name this doc back")
 		}
 	}
 	return out

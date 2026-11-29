@@ -121,3 +121,37 @@ func TestLintAliasClaimsSkipArchiveAndNonEntities(t *testing.T) {
 		}
 	}
 }
+
+// A superseded_by-carrying entity is history even before the archive
+// move: it stops owning its name, so the successor claims the form
+// without a FORCED collision.
+func TestLintAliasClaimsSkipSupersededPredecessor(t *testing.T) {
+	kb := t.TempDir()
+	write := func(rel, title, supersededBy string) {
+		t.Helper()
+		path := filepath.Join(kb, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fm := "---\ntitle: " + title + "\ntype: domain-entity\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\ncomponents: []\n"
+		if supersededBy != "" {
+			fm += "superseded_by: [" + supersededBy + "]\n"
+		}
+		body := fm + "tags: []\n---\n\nEntity body.\n"
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join("manifests", "pylons.yaml"), "", "")
+	if err := os.WriteFile(filepath.Join(kb, "manifests", "pylons.yaml"), []byte("version: 1\nschemes: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join("domain", "entities", "old-widget.md"), "Widget", "domain/entities/new-widget.md")
+	write(filepath.Join("domain", "entities", "new-widget.md"), "Widget", "")
+
+	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
+		if f.RuleID == "PYLON068" {
+			t.Fatalf("PYLON068 fired on %s, want silent: %q", f.File, f.Message)
+		}
+	}
+}

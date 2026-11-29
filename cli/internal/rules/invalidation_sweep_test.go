@@ -150,3 +150,123 @@ func TestLintFlagsSupersessionPairMismatch(t *testing.T) {
 		}
 	}
 }
+
+// Resolution edges and live preference: ledger schemes (declared plus
+// pylon) resolve, foreign schemes and ambiguous stems do not, fragments
+// and queries strip, and a live package outranks its archived twin in
+// depends_on resolution.
+func TestLintSweepResolutionAndLivePreference(t *testing.T) {
+	kb := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(kb, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := func(name, status string, deps []string) string {
+		fm := "---\ntitle: " + name + "\ntype: package\nstatus: " + status + "\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\npackage: " + name + "\n"
+		if len(deps) > 0 {
+			fm += "depends_on: [" + strings.Join(deps, ", ") + "]\n"
+		}
+		return fm + "tags: []\n---\n\nPackage body.\n"
+	}
+	dec := func(title string, links []string) string {
+		fm := "---\ntitle: " + title + "\ntype: decision\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\n"
+		if len(links) > 0 {
+			fm += "links: [" + strings.Join(links, ", ") + "]\n"
+		}
+		return fm + "tags: []\n---\n\nDecision body.\n"
+	}
+	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
+	// A live twin outranks its archived same-name twin.
+	write(filepath.Join("packages", "app.md"), pkg("app", "active", []string{"twin"}))
+	write(filepath.Join("packages", "twin.md"), pkg("twin", "active", nil))
+	write(filepath.Join("packages", "archive", "twin.md"), pkg("twin", "retired", nil))
+	// Scheme, fragment, and duplicate-target edges.
+	write(filepath.Join("decisions", "scheme-link.md"), dec("Scheme link", []string{"pylon://decisions/archive/old-dec.md"}))
+	write(filepath.Join("decisions", "fragment-link.md"), dec("Fragment link", []string{"decisions/archive/old-dec.md#section"}))
+	write(filepath.Join("decisions", "dup-link.md"), dec("Dup link", []string{"decisions/archive/old-dec.md", "pylon://decisions/archive/old-dec.md"}))
+	// Foreign schemes and ambiguous stems are not edges.
+	write(filepath.Join("decisions", "https-link.md"), dec("Https link", []string{"https://host/decisions/archive/old-dec.md"}))
+	write(filepath.Join("decisions", "repo-link.md"), dec("Repo link", []string{"repo://pkg/path.md"}))
+	write(filepath.Join("decisions", "ambiguous-stem.md"), dec("Ambiguous stem", []string{"twin"}))
+	write(filepath.Join("decisions", "archive", "old-dec.md"), dec("Old dec", nil))
+
+	hits := map[string]string{}
+	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
+		if f.RuleID == "PYLON069" {
+			hits[f.File] = f.Message
+		}
+	}
+	for _, want := range []string{
+		filepath.Join("decisions", "scheme-link.md"),
+		filepath.Join("decisions", "fragment-link.md"),
+		filepath.Join("decisions", "dup-link.md"),
+	} {
+		msg, ok := hits[want]
+		if !ok {
+			t.Fatalf("PYLON069 missing on %s; got %v", want, hits)
+		}
+		if !strings.Contains(msg, "archived") {
+			t.Fatalf("PYLON069 on %s lacks the archived reason: %q", want, msg)
+		}
+	}
+	if got := strings.Count(hits[filepath.Join("decisions", "dup-link.md")], "old-dec"); got != 1 {
+		t.Fatalf("dup-link message mentions the target %d times, want 1: %q", got, hits[filepath.Join("decisions", "dup-link.md")])
+	}
+	for _, quiet := range []string{
+		filepath.Join("packages", "app.md"),
+		filepath.Join("decisions", "https-link.md"),
+		filepath.Join("decisions", "repo-link.md"),
+		filepath.Join("decisions", "ambiguous-stem.md"),
+	} {
+		if msg, ok := hits[quiet]; ok {
+			t.Fatalf("PYLON069 fired on %s, want silent: %q", quiet, msg)
+		}
+	}
+}
+
+// Moved archives keep their pairs: a superseded_by reference written
+// before the doc moved still resolves through the parent directory,
+// and an entry that resolves nowhere reads as unknown, never as a
+// missing back-link.
+func TestLintSweepArchivedPairResolution(t *testing.T) {
+	kb := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(kb, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dec := func(title, supersededBy, supersedes string) string {
+		fm := "---\ntitle: " + title + "\ntype: decision\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\n"
+		if supersededBy != "" {
+			fm += "superseded_by: [" + supersededBy + "]\n"
+		}
+		if supersedes != "" {
+			fm += "supersedes: [" + supersedes + "]\n"
+		}
+		return fm + "tags: []\n---\n\nBody.\n"
+	}
+	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
+	// Pre-move spelling resolves through the parent directory.
+	write(filepath.Join("decisions", "successor.md"), dec("Successor", "", "archive/moved.md"))
+	write(filepath.Join("decisions", "archive", "moved.md"), dec("Moved", "successor.md", ""))
+	// An entry that resolves nowhere is unknown, not a missing side.
+	write(filepath.Join("decisions", "claims-gone.md"), dec("Claims gone", "", "archive/gone-ref.md"))
+	write(filepath.Join("decisions", "archive", "gone-ref.md"), dec("Gone ref", "vanished.md", ""))
+
+	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
+		if f.RuleID == "PYLON070" {
+			t.Fatalf("PYLON070 fired on %s, want silent: %q", f.File, f.Message)
+		}
+	}
+}
