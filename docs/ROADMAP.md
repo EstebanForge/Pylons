@@ -128,7 +128,7 @@ Agreed 2026-11-26 and deferred. Nothing here is scheduled. These items extend st
 
 ### runtime-enforcement-and-recall
 
-Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts or asks: command-time enforcement for quirk rules, staleness judged by references instead of dates, a receipt of what the ledger served, a sweep that flags the live records left holding a dead premise. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.
+Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts or asks: command-time enforcement for quirk rules, staleness judged by references instead of dates, a receipt of what the ledger served. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.
 
 #### enforced-quirks
 - **Problem**: A quirk can claim a guard, and `pylon context` injects quirks as advice, but nothing in the ledger stops a command at the moment it runs. "Never force-push" informs. It does not enforce. The git gates cover commits and pushes only.
@@ -166,20 +166,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 - **Known limits**: The receipt records what the ledger served, not what the agent did with it. Tool calls that never touch `pylon` leave no line.
 - **Not in scope**: Transcript capture, telemetry export, a viewer or server, agent-behavior scoring.
 - **Needs**: Nothing.
-
-#### invalidation-sweep
-- **Problem**: `PYLON066` flags the doc that names its successor, and the archive holds the replaced record, but the docs that leaned on the dead premise stay silent. A live package still declaring `depends_on:` on a superseded package, or a live doc whose `links:` still resolve to a superseded decision, keeps serving with no review signal. The supersedes keys record the replacement chain; nothing walks the dependency direction.
-- **Design, dead set**: A target is dead when any of these hold: a non-empty `superseded_by:`, `status: superseded`, or a path under `/archive/` (the same detection the contract-claim pass uses). A subject is live when none of them hold for the subject itself.
-- **Design, edges**: Explicit edges only, one hop, no transitive closure: a `links:` entry whose URI resolves to a dead target, and a `depends_on:` entry naming a dead package by the identity `pylon context --graph` already uses. Prose mentions are not edges. Contract consumption is not an edge until a machine key for consumers exists.
-- **Design, rules**: Two `ADVISORY` rules with the next free IDs. The sweep rule emits one finding per live subject naming each dead target it still holds, beside the target's own `PYLON066` finding. The consistency rule checks the supersession pair: B names A in `superseded_by:` while A's `supersedes:` list does not name B back, or the reverse, and one finding names the missing side. No new status vocabulary: the finding carries the review duty, and the closed status sets stay closed.
-- **Choice**: Transitive closure was rejected. One dead premise would flood every transitively linked doc, and the flood hides the doc the author must actually fix. One hop keeps the signal; the author follows the chain by hand, one review at a time.
-- **Where it runs**: A corpus pass beside the contract-claim pass in the lint order, skipped under `ChangedOnly` like the graph pass, honoring `exclude:` globs and the root skip list. `pylon review` reports both rules like every advisory.
-- **Baseline**: Ordinary advisories: baselinable, so a team can accept a known dependency on a dead record, and the ratchet tracks them like the rest.
-- **Tests**: Fail first on a live package with `depends_on:` on a superseded package, a live doc with a `links:` entry resolving to an archived decision, and a pair missing its back link. Stay silent on: both docs archived together, a consistent pair, a two-hop path (A links B, B links dead C, A stays silent), and docs with no links or `depends_on`.
-- **False blocks**: Archiving a dead record and its dependents in separate commits fires advisories between the commits. The fix is order, not code: archive the dependents in the same change, or baseline the findings while the move spans commits.
-- **Known limits**: A doc that names a dead decision in prose with no `links:` entry is invisible. If a consumption key for contracts lands later, the sweep extends to it.
-- **Not in scope**: Transitive closure, auto-archiving dependents, a `needs_review` status, link rewriting.
-- **Needs**: Nothing. The supersedes keys parse today and the corpus pass shape exists.
 
 ### adoption-and-interop
 

@@ -154,7 +154,7 @@ Every incident has 2 costs: the outage and the relearning. The features in this 
 - **The pain**: Architectural churn. Teams and agents re-propose patterns that were already evaluated and rejected, and senior people re-litigate settled questions.
 - **How it works**: The decision history is an append-only ledger. Proposals start in `decisions/proposals/`; accepted records are numbered `DNNNN-<slug>.md` (`PYLON010`). Superseded records move to `decisions/archive/`, dated and readable, so the "why" behind the platform stays answerable.
 - **For agents**: The ledger stops agents from re-arguing settled choices with fresh confidence on every run.
-- **Guard**: Lint enforces the numbering, statuses, and archive placement. A record that declares `superseded_by` while still outside `archive/` fires `PYLON066`: search and map serve non-archived docs, so the dead conclusion would keep answering queries.
+- **Guard**: Lint enforces the numbering, statuses, and archive placement. A record that declares `superseded_by` while still outside `archive/` fires `PYLON066`: search and map serve non-archived docs, so the dead conclusion would keep answering queries. The invalidation sweep walks explicit edges one hop: a live record whose `links:` or `depends_on:` still resolves to a dead record fires `PYLON069` (prose mentions are not edges, and a two-hop path stays silent). The supersession pair must name both directions: `supersedes:` without the matching `superseded_by:` back, or the reverse, fires `PYLON070` on the doc missing its side.
 
 #### Tickets (`tickets/`)
 

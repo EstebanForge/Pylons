@@ -13,6 +13,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 ## 2026-11-29
 
 - Entity names answer once: `PYLON068` makes surface forms single-owner. Each domain-entity doc can declare `aliases:`, and the corpus pass keys every live entity's canonical name plus aliases case-insensitively; a second claimant of one form, or an alias equaling another live entity's name, is FORCED and names the first claim. Archived entity docs are history, an alias repeating its own canonical name is one claim, and only entity docs claim the name space.
+- The invalidation sweep closes the loop the supersedes keys opened: `PYLON069` flags a live record whose `links:` or `depends_on:` still resolves to a dead record (superseded status, `superseded_by` set, or archived) one hop out, because agents following the edge keep citing the dead premise; prose mentions are not edges and transitive closure stays out so the flood cannot hide the doc to fix first. `PYLON070` keeps the pair honest: a `supersedes:` without the matching `superseded_by:` back, or the reverse, is an advisory on the doc missing its side. Both rules are ordinary baselinable advisories and are skipped under `--changed`.
 
 ## 2026-11-27
 

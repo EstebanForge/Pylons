@@ -176,6 +176,9 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	findings = append(findings, scanLifecycleRules(kbRoot, docs, cfg, opts.HasCode)...)
 	findings = append(findings, scanContractClaims(docs)...)
 	findings = append(findings, scanAliasClaims(docs)...)
+	if !opts.ChangedOnly {
+		findings = append(findings, scanInvalidationSweep(docs)...)
+	}
 	findings = append(findings, scanMachineDeclarations(docs)...)
 	findings = append(findings, scanSecrets(rawDocs)...)
 	if opts.HasCode {
@@ -263,6 +266,156 @@ func scanAliasClaims(docs []corpusDoc) []report.Finding {
 				continue
 			}
 			out = append(out, errFinding("PYLON068", d.rel, 1, "entity name \""+form+"\" also claimed by "+first.file))
+		}
+	}
+	return out
+}
+
+// scanInvalidationSweep walks explicit edges one hop. A live record
+// still linking to, or depending on, a dead record (superseded status,
+// superseded_by set, or archived) keeps serving the dead premise to
+// every agent that follows the edge. The supersession pair check keeps
+// both directions named: one side alone loses the replacement chain.
+// Prose mentions are not edges, and transitive closure stays out: one
+// dead premise would flood the chain and hide the doc to fix first.
+func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
+	deadRel := map[string]string{}
+	byRel := map[string]corpusDoc{}
+	byStem := map[string]string{}
+	pkgName := map[string]string{}
+	live := map[string]bool{}
+	for _, d := range docs {
+		byRel[d.rel] = d
+		byStem[strings.TrimSuffix(filepath.Base(d.rel), ".md")] = d.rel
+		var fm resolve.PackageFrontMatter
+		if resolve.ParsePackageFrontMatter(d.content, &fm) && fm.Type == "package" {
+			name := fm.Package
+			if name == "" {
+				name = strings.TrimSuffix(filepath.Base(d.rel), ".md")
+			}
+			if _, exists := pkgName[name]; !exists {
+				pkgName[name] = d.rel
+			}
+		}
+		switch {
+		case strings.Contains(d.rel, "/archive/"):
+			deadRel[d.rel] = "archived"
+		case d.meta.Status == "superseded":
+			deadRel[d.rel] = "status superseded"
+		case len(d.meta.SupersededBy) > 0:
+			deadRel[d.rel] = "superseded by " + strings.Join(d.meta.SupersededBy, ", ")
+		default:
+			live[d.rel] = true
+		}
+	}
+	// resolveRef maps one frontmatter reference (a links entry, a
+	// supersedes or superseded_by filename, a scheme URI) onto the
+	// corpus path it names. Candidates: doc-dir relative, the doc's
+	// archive sibling, ledger-root relative, then the bare stem.
+	resolveRef := func(ref, fromRel string) (string, bool) {
+		p := strings.TrimSpace(ref)
+		if p == "" {
+			return "", false
+		}
+		if i := strings.Index(p, "://"); i >= 0 {
+			p = p[i+3:]
+		}
+		p = strings.TrimPrefix(p, "/")
+		if p == "" {
+			return "", false
+		}
+		fromDir := filepath.ToSlash(filepath.Dir(fromRel))
+		cands := []string{
+			filepath.ToSlash(filepath.Join(fromDir, p)),
+			filepath.ToSlash(filepath.Join(fromDir, "archive", p)),
+			filepath.ToSlash(p),
+		}
+		if !strings.Contains(p, "/") && !strings.HasSuffix(p, ".md") {
+			cands = append(cands, byStem[p])
+		}
+		for _, c := range cands {
+			if _, ok := byRel[c]; ok {
+				return c, true
+			}
+		}
+		return "", false
+	}
+	var out []report.Finding
+	for _, d := range docs {
+		if !live[d.rel] {
+			continue
+		}
+		var held []string
+		for _, l := range d.meta.Links {
+			if rel, ok := resolveRef(l, d.rel); ok {
+				if reason, dead := deadRel[rel]; dead {
+					held = append(held, rel+" ("+reason+")")
+				}
+			}
+		}
+		var fm resolve.PackageFrontMatter
+		if resolve.ParsePackageFrontMatter(d.content, &fm) && fm.Type == "package" {
+			for _, dep := range fm.DependsOn {
+				if rel, ok := pkgName[strings.TrimSpace(dep)]; ok {
+					if reason, dead := deadRel[rel]; dead {
+						held = append(held, dep+" ("+reason+")")
+					}
+				}
+			}
+		}
+		if len(held) > 0 {
+			out = append(out, advisoryFinding("PYLON069", d.rel, 1, "still holds dead premise: "+strings.Join(held, "; ")))
+		}
+	}
+	supersedesTo := func(d corpusDoc) map[string]bool {
+		m := map[string]bool{}
+		for _, e := range d.meta.Supersedes {
+			if rel, ok := resolveRef(e, d.rel); ok {
+				m[rel] = true
+			}
+		}
+		return m
+	}
+	supersededByTo := func(d corpusDoc) map[string]bool {
+		m := map[string]bool{}
+		for _, e := range d.meta.SupersededBy {
+			if rel, ok := resolveRef(e, d.rel); ok {
+				m[rel] = true
+			}
+		}
+		return m
+	}
+	seenPair := map[string]bool{}
+	pairFinding := func(file, msg string) {
+		key := file + "\x00" + msg
+		if seenPair[key] {
+			return
+		}
+		seenPair[key] = true
+		out = append(out, advisoryFinding("PYLON070", file, 1, msg))
+	}
+	for _, b := range docs {
+		for _, e := range b.meta.SupersededBy {
+			aRel, ok := resolveRef(e, b.rel)
+			if !ok {
+				continue
+			}
+			a, found := byRel[aRel]
+			if !found || supersedesTo(a)[b.rel] {
+				continue
+			}
+			pairFinding(a.rel, "superseded_by from "+b.rel+" names this doc but supersedes does not name it back")
+		}
+		for _, e := range b.meta.Supersedes {
+			sRel, ok := resolveRef(e, b.rel)
+			if !ok {
+				continue
+			}
+			s, found := byRel[sRel]
+			if !found || supersededByTo(s)[b.rel] {
+				continue
+			}
+			pairFinding(s.rel, "supersedes names "+b.rel+" but its superseded_by does not name this doc back")
 		}
 	}
 	return out

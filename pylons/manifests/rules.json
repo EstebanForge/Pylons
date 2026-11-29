@@ -453,5 +453,19 @@
     "severity": "error",
     "description": "Two entity docs claim the same surface form, or an alias equals another live entity's name, so search by that name is ambiguous about who answers.",
     "fix_hint": "Keep one owner per name: give each entity distinct aliases or archive the stale claimant."
+  },
+  {
+    "id": "PYLON069",
+    "name": "dead_premise_edge",
+    "severity": "advisory",
+    "description": "A live document still links to, or depends on, a dead record (superseded or archived), so agents following the edge keep citing a dead premise.",
+    "fix_hint": "Repoint the link or depends_on entry at the live successor, or archive this doc too."
+  },
+  {
+    "id": "PYLON070",
+    "name": "supersession_pair_mismatch",
+    "severity": "advisory",
+    "description": "The supersession pair is one-sided: one doc names its successor or predecessor and the other does not name it back, so the replacement chain loses one direction.",
+    "fix_hint": "Add the missing supersedes or superseded_by entry so the pair names both directions."
   }
 ]
