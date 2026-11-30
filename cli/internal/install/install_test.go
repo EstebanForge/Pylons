@@ -160,3 +160,30 @@ func TestEmbeddedAssetsMatchRepoHooks(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureGitignoreIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	note, err := EnsureGitignore(dir)
+	if err != nil || note == "" {
+		t.Fatalf("fresh ledger creates the gitignore: %q %v", note, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if err != nil || strings.TrimSpace(string(data)) != "_pylon/" {
+		t.Fatalf("created gitignore carries the receipt line: %q %v", data, err)
+	}
+	// An existing gitignore gains one line, and a rerun adds nothing.
+	extra := "# scratch\npylons-backup/\n"
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(extra), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if note, err := EnsureGitignore(dir); err != nil || note == "" {
+		t.Fatalf("append path: %q %v", note, err)
+	}
+	if note, err := EnsureGitignore(dir); err != nil || note != "" {
+		t.Fatalf("second run is a no-op: %q %v", note, err)
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if strings.Count(string(data), "_pylon/") != 1 || !strings.Contains(string(data), "pylons-backup/") {
+		t.Fatalf("append preserves existing lines and stays single:\n%s", data)
+	}
+}

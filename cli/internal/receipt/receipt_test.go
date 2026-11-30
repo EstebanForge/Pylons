@@ -4,10 +4,12 @@
 package receipt
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -43,6 +45,90 @@ func TestAppendScrubbedSecrets(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "[redacted]") {
 		t.Fatalf("scrubbed hits must read [redacted]:\n%s", data)
+	}
+}
+
+func TestScrubKeepsLineValidJSON(t *testing.T) {
+	dir := t.TempDir()
+	ant := "sk-ant-" + strings.Repeat("k", 24)
+	Append(dir, Entry{Command: "search", Query: ant})                 // value starts with the key
+	Append(dir, Entry{Command: "search", Query: "<" + ant})           // escape-adjacent in raw text
+	Append(dir, Entry{Command: "search", Query: "xoxa-abcdef123456"}) // provider shape mid-value
+	data, err := os.ReadFile(filepath.Join(dir, "_pylon", "receipt.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), ant) || strings.Contains(string(data), "xoxa-abcdef123456") {
+		t.Fatalf("credentials must not survive the write:\n%s", data)
+	}
+	for i, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		var v map[string]any
+		if err := json.Unmarshal([]byte(line), &v); err != nil {
+			t.Fatalf("line %d must stay valid JSON after scrubbing: %v\n%s", i+1, err, line)
+		}
+	}
+}
+
+// A symlinked receipt must never receive writes: a cloned ledger can
+// carry a committed symlink and turn the trail into someone else's file.
+func TestAppendRefusesSymlinkReceipt(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "innocent.txt")
+	if err := os.WriteFile(target, []byte("keep me\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pylon := filepath.Join(dir, "_pylon")
+	if err := os.MkdirAll(pylon, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(pylon, "receipt.jsonl")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	Append(dir, Entry{Command: "doctor"})
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "keep me\n" {
+		t.Fatalf("a symlinked receipt must be refused, target now reads:\n%s", data)
+	}
+}
+
+// Concurrent serves serialize on the receipt: no lost lines, no torn lines.
+func TestAppendConcurrentSafe(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	errs := make(chan error, 2)
+	for g := 0; g < 2; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 40; i++ {
+				Append(dir, Entry{Command: "search", Query: fmt.Sprintf("g%d-%d", g, i)})
+			}
+			errs <- nil
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "_pylon", "receipt.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	if len(lines) != 80 {
+		t.Fatalf("80 concurrent serves, 80 lines, got %d", len(lines))
+	}
+	for _, line := range lines {
+		var v map[string]any
+		if err := json.Unmarshal([]byte(line), &v); err != nil {
+			t.Fatalf("torn line under concurrency: %v\n%s", err, line)
+		}
 	}
 }
 
@@ -126,6 +212,22 @@ func TestPrintFilters(t *testing.T) {
 	})
 	if out != "" {
 		t.Fatalf("missing receipt prints nothing, got %q", out)
+	}
+	// An empty receipt file prints no blank line.
+	empty := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(empty, "_pylon"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(empty, "_pylon", "receipt.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = captureStdout(t, func() {
+		if code := Print(empty, 10, ""); code != 0 {
+			t.Fatalf("empty receipt exits 0, got %d", code)
+		}
+	})
+	if out != "" {
+		t.Fatalf("an empty receipt prints no blank line, got %q", out)
 	}
 }
 

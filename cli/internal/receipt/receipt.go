@@ -11,6 +11,7 @@ package receipt
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,36 +44,83 @@ type Entry struct {
 	Repairs    int      `json:"repairs,omitempty"`
 }
 
-// Append writes one line, scrubbing credential shapes first. Fail
-// open: a read-only filesystem or a corrupt receipt never blocks the
-// serve it records.
+// Append writes one line, scrubbing credential shapes out of every
+// string field before marshaling: scrubbing the marshaled JSON could
+// eat a delimiting quote (a value starting with sk-ant- loses its
+// opening quote) or miss a key behind a JSON escape. Fail open: a
+// read-only filesystem or a corrupt receipt never blocks the serve
+// it records. Appends and rotation serialize on an advisory lock so
+// parallel serves cannot lose or tear lines.
 func Append(kbRoot string, e Entry) {
 	e.Ts = time.Now().UTC().Format(time.RFC3339)
+	e = scrubEntry(e)
 	line, err := json.Marshal(e)
 	if err != nil {
 		return
 	}
 	dir := filepath.Join(kbRoot, "_pylon")
 	path := filepath.Join(dir, "receipt.jsonl")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		// A committed symlink or a non-regular file would turn the
+		// trail into someone else's file; refuse silently.
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return
 	}
-	if _, err := f.WriteString(rules.ScrubSecrets(string(line)) + "\n"); err != nil {
-		_ = f.Close()
+	defer func() { _ = f.Close() }()
+	if err := lockFile(f); err != nil {
 		return
 	}
-	_ = f.Close()
-	rotate(path)
+	defer func() { _ = unlockFile(f) }()
+	prev, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return
+	}
+	if _, err := f.WriteString(string(line) + "\n"); err != nil {
+		// Roll the partial write back so the next append cannot glue
+		// onto a torn line.
+		_ = f.Truncate(prev)
+		return
+	}
+	rotate(f, path)
 }
 
-// rotate keeps the newest LineCap lines and drops the oldest. A
-// corrupt file rotates by its raw lines; evidence is never repaired
-// by the writer.
-func rotate(path string) {
+// scrubEntry scrubs every string field with the findings scanner.
+// Provider and assignment shapes only: a flag-style secret passed as
+// separate argv elements (--token <value>) stays, the same gap the
+// PYLON060 scanner accepts.
+func scrubEntry(e Entry) Entry {
+	scrub := func(in []string) []string {
+		if in == nil {
+			return nil
+		}
+		out := make([]string, len(in))
+		for i, v := range in {
+			out[i] = rules.ScrubSecrets(v)
+		}
+		return out
+	}
+	e.Command = rules.ScrubSecrets(e.Command)
+	e.Query = rules.ScrubSecrets(e.Query)
+	e.Argv = scrub(e.Argv)
+	e.Sections = scrub(e.Sections)
+	e.BudgetCuts = scrub(e.BudgetCuts)
+	e.Paths = scrub(e.Paths)
+	e.Targets = scrub(e.Targets)
+	e.Quirks = scrub(e.Quirks)
+	return e
+}
+
+// rotate keeps the newest LineCap lines and drops the oldest, writing
+// through a temp file + rename so a crash cannot truncate the trail.
+// The caller holds the receipt lock. A corrupt file rotates by its
+// raw lines; evidence is never repaired by the writer.
+func rotate(f *os.File, path string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -82,7 +130,11 @@ func rotate(path string) {
 		return
 	}
 	kept := lines[len(lines)-LineCap:]
-	_ = os.WriteFile(path, []byte(strings.Join(kept, "\n")+"\n"), 0o644)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strings.Join(kept, "\n")+"\n"), 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
 }
 
 // Print writes filtered receipt lines to stdout as JSONL. A missing
@@ -95,6 +147,9 @@ func Print(kbRoot string, last int, command string) int {
 	}
 	var lines []string
 	for _, l := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		if l == "" {
+			continue
+		}
 		if command != "" && !strings.Contains(l, `"command":"`+command+`"`) {
 			continue
 		}

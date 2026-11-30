@@ -134,3 +134,31 @@ func TestReceiptCommandFilters(t *testing.T) {
 		t.Fatalf("receipt --last 1 keeps one line, exit %d:\n%s", code, out)
 	}
 }
+
+func TestReceiptRecordsDoctorAndBriefJSON(t *testing.T) {
+	root := t.TempDir()
+	ledger := receiptLedger(t, root, true)
+	code, _, stderr := runPylon(t, ledger, "doctor")
+	if code != 0 && code != 1 {
+		t.Fatalf("doctor ran, got %d: %s", code, stderr)
+	}
+	lines := readReceipt(t, ledger)
+	found := false
+	for _, l := range lines {
+		if strings.Contains(l, `"command":"doctor"`) && strings.Contains(l, `"infos":`) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("doctor receipt carries severity counts:\n%s", strings.Join(lines, "\n"))
+	}
+	code, _, stderr = runPylon(t, ledger, "brief", "--format", "json")
+	if code != 0 {
+		t.Fatalf("brief json exit 0, got %d: %s", code, stderr)
+	}
+	lines = readReceipt(t, ledger)
+	last := lines[len(lines)-1]
+	if !strings.Contains(last, `"command":"brief"`) || !strings.Contains(last, `"sections":["header","zones"]`) {
+		t.Fatalf("brief json receipt names the sections served:\n%s", last)
+	}
+}
