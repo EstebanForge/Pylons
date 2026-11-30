@@ -1,0 +1,190 @@
+// Copyright 2026 EstebanForge <esteban at attitude dot cl>
+// SPDX-License-Identifier: Apache-2.0
+
+package rules
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/estebanforge/pylons/cli/internal/config"
+)
+
+// stalenessProject builds a git project whose worktree and history
+// discriminate every verdict: live paths and symbols verify, deleted
+// paths and removed symbols have history proof and grade dead, and
+// never-existing names have no proof and stay unknown.
+func stalenessProject(t *testing.T, dir string) {
+	t.Helper()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	commit := func(msg string) {
+		cmd := exec.Command("git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", msg)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git commit: %v: %s", err, out)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("init", "-q", "-b", "main")
+	write := func(rel, body string) {
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/live.php", "<?php\nfunction live_fn() {}\nfunction removed_fn() {}\n")
+	write("src/gone.php", "<?php\nfunction gone_helper() {}\n")
+	run("add", "-A")
+	commit("c1: live with removed_fn and gone.php")
+	write("src/live.php", "<?php\nfunction live_fn() {}\n")
+	run("rm", "-q", "src/gone.php")
+	run("add", "-A")
+	commit("c2: remove gone.php and removed_fn")
+}
+
+// stalenessLedger wires a ledger to the project and writes the probe
+// document naming every verdict shape.
+func stalenessLedger(t *testing.T, root, projPath string, docs map[string]string) string {
+	t.Helper()
+	ledger := filepath.Join(root, "ledger")
+	if err := os.MkdirAll(filepath.Join(ledger, "references"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "version: 1\nschemes: []\nprojects:\n  proj:\n    path: " + projPath + "\n"
+	if err := os.MkdirAll(filepath.Join(ledger, "manifests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ledger, "manifests", "pylons.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for rel, body := range docs {
+		if rel == "manifests/pylons.yaml" {
+			continue
+		}
+		p := filepath.Join(ledger, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ledger
+}
+
+func mustLoadCfg(t *testing.T, ledger string) config.Config {
+	t.Helper()
+	cfg, err := config.Load(ledger)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	return cfg
+}
+
+func TestReviewReferenceStalenessClassifiesVerdicts(t *testing.T) {
+	root := t.TempDir()
+	stalenessProject(t, filepath.Join(root, "proj"))
+	probe := "---\ntitle: Probe\ntype: reference\nstatus: active\n---\n\n# Probe\n\n- repo://proj/src/live.php\n- repo://proj/src/gone.php\n- repo://proj/src/typo.php\n- repo://proj/src/live.php::live_fn\n- repo://proj/src/live.php::removed_fn\n- repo://proj/src/live.php::ghost_fn\n- repo://proj/src/gone.php::gone_helper\n"
+	ledger := stalenessLedger(t, root, "../proj", map[string]string{
+		"references/probe.md": probe,
+	})
+	findings := ReviewReferenceStaleness(ledger, true)
+	if n := len(findings); n != 1 {
+		t.Fatalf("one advisory per document with dead refs, got %d: %+v", n, findings)
+	}
+	f := findings[0]
+	if f.RuleID != "PYLON071" || f.Grade != "ADVISORY" || f.File != "references/probe.md" {
+		t.Fatalf("wrong finding shape: %+v", f)
+	}
+	for _, want := range []string{"src/gone.php", "removed_fn"} {
+		if !strings.Contains(f.Message, want) {
+			t.Fatalf("finding must name %q: %s", want, f.Message)
+		}
+	}
+	for _, absent := range []string{"typo", "ghost_fn", "live_fn"} {
+		if strings.Contains(f.Message, absent) {
+			t.Fatalf("finding must not name %q (only dead refs): %s", absent, f.Message)
+		}
+	}
+	// Verdict counts feed the corpus census: 2 verified, 3 dead, 2 unknown.
+	s := NewRefStaleness(ledger, mustLoadCfg(t, ledger))
+	v, d, u, _ := s.Classify(probe)
+	if v != 2 || d != 3 || u != 2 {
+		t.Fatalf("verdict counts 2/3/2, got %d/%d/%d", v, d, u)
+	}
+	// A document with no repo:// references counts nothing.
+	v, d, u, dead := s.Classify("# plain\n\nno references here\n")
+	if v != 0 || d != 0 || u != 0 || len(dead) != 0 {
+		t.Fatalf("plain document must classify nothing, got %d/%d/%d %v", v, d, u, dead)
+	}
+}
+
+func TestReviewReferenceStalenessShallowCloneNeverDead(t *testing.T) {
+	root := t.TempDir()
+	stalenessProject(t, filepath.Join(root, "proj"))
+	// A shallow clone has no history proof: gone.php is absent from the
+	// tree and unprovable, so the grade falls to unknown, never dead.
+	// git ignores --depth on plain local-path clones; file:// forces
+	// the shallow pack so the fixture really has no history.
+	cmd := exec.Command("git", "clone", "-q", "--depth", "1",
+		"file://"+filepath.Join(root, "proj"), filepath.Join(root, "shallow"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("shallow clone: %v: %s", err, out)
+	}
+	probe := "---\ntitle: Shallow\ntype: reference\nstatus: active\n---\n\n# Shallow\n\n- repo://shallow/src/gone.php\n"
+	ledger := stalenessLedger(t, root, "../proj", map[string]string{
+		"references/shallow.md": probe,
+	})
+	cfg := "version: 1\nschemes: []\nprojects:\n  proj:\n    path: ../proj\n  shallow:\n    path: ../shallow\n"
+	if err := os.WriteFile(filepath.Join(ledger, "manifests", "pylons.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if findings := ReviewReferenceStaleness(ledger, true); len(findings) != 0 {
+		t.Fatalf("shallow history is unprovable: no dead finding, got %+v", findings)
+	}
+}
+
+func TestLintRunsReferenceStalenessOnChangedDocs(t *testing.T) {
+	root := t.TempDir()
+	stalenessProject(t, filepath.Join(root, "proj"))
+	probe := "---\ntitle: Probe\ntype: reference\nstatus: active\n---\n\n# Probe\n\n- repo://proj/src/gone.php\n"
+	ledger := stalenessLedger(t, root, "../proj", map[string]string{
+		"references/probe.md": probe,
+	})
+	// Full lint does not run the reference pass.
+	for _, f := range Lint(ledger, LintOptions{}) {
+		if f.RuleID == "PYLON071" {
+			t.Fatalf("full lint must not run the reference pass: %+v", f)
+		}
+	}
+	// The gate mode lints staged files, and the pass rides there.
+	stager := exec.Command("git", "init", "-q", "-b", "main")
+	stager.Dir = ledger
+	if out, err := stager.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	adder := exec.Command("git", "add", "-Af", "references/probe.md")
+	adder.Dir = ledger
+	if out, err := adder.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v: %s", err, out)
+	}
+	found := false
+	for _, f := range Lint(ledger, LintOptions{ChangedOnly: true}) {
+		if f.RuleID == "PYLON071" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("changed-document lint must flag the dead reference")
+	}
+}

@@ -612,7 +612,9 @@ func run(args []string) int {
 			}
 			return renderFindings(rules.ReviewPostmortem(kbRoot, target, checkSources), format, ci)
 		case "staleness":
-			return renderFindings(rules.CheckStaleness(kbRoot, pkgArg, fix), format, ci)
+			findings := rules.CheckStaleness(kbRoot, pkgArg, fix)
+			findings = append(findings, rules.ReviewReferenceStaleness(kbRoot, mapAll)...)
+			return renderFindings(findings, format, ci)
 		case "retro":
 			return cmdRetro(retroFindingsPath, reworkWindow, retroMin, retroShape)
 		case "utility":
@@ -1460,29 +1462,33 @@ func rootFromBinary(binPath string) string {
 }
 
 type docEntry struct {
-	Path       string   `json:"path"`
-	Type       string   `json:"type"`
-	Status     string   `json:"status"`
-	Title      string   `json:"title"`
-	Package    string   `json:"package,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
-	Components []string `json:"components,omitempty"`
-	Machines   int      `json:"-"`
-	Owners     []string `json:"-"`
-	Updated    string   `json:"-"`
-	Links      []string `json:"-"`
-	IndexTerms []string `json:"-"`
-	Body       string   `json:"-"`
+	Path         string   `json:"path"`
+	Type         string   `json:"type"`
+	Status       string   `json:"status"`
+	Title        string   `json:"title"`
+	Package      string   `json:"package,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Components   []string `json:"components,omitempty"`
+	RefsVerified int      `json:"refs_verified,omitempty"`
+	RefsDead     int      `json:"refs_dead,omitempty"`
+	RefsUnknown  int      `json:"refs_unknown,omitempty"`
+	Machines     int      `json:"-"`
+	Owners       []string `json:"-"`
+	Updated      string   `json:"-"`
+	Links        []string `json:"-"`
+	IndexTerms   []string `json:"-"`
+	Body         string   `json:"-"`
 }
 
 func scanDocs(kbRoot string, includeArchive bool) []docEntry {
 	kbRoot = resolve.EvalRoot(kbRoot)
 	// exclude: promises "never linted and never indexed"; the corpus
 	// map feeds map/search/status, so it honors the globs too.
-	var exclude []string
-	if cfg, err := config.Load(kbRoot); err == nil {
-		exclude = cfg.Exclude
+	cfg, cfgErr := config.Load(kbRoot)
+	if cfgErr != nil {
+		cfg = config.Config{}
 	}
+	stale := rules.NewRefStaleness(kbRoot, cfg)
 	var docs []docEntry
 	_ = filepath.WalkDir(kbRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -1519,7 +1525,7 @@ func scanDocs(kbRoot string, includeArchive bool) []docEntry {
 		rel, _ := filepath.Rel(kbRoot, p)
 		rel = filepath.ToSlash(rel)
 		excluded := false
-		for _, pat := range exclude {
+		for _, pat := range cfg.Exclude {
 			if resolve.MatchGlob(pat, rel) {
 				excluded = true
 				break
@@ -1536,19 +1542,23 @@ func scanDocs(kbRoot string, includeArchive bool) []docEntry {
 		if !resolve.ParseDocMeta(string(raw), &meta) {
 			return nil
 		}
+		rv, rd, ru, _ := stale.Classify(string(raw))
 		docs = append(docs, docEntry{
-			Path:       rel,
-			Type:       meta.Type,
-			Status:     meta.Status,
-			Title:      meta.Title,
-			Package:    meta.Package,
-			Tags:       meta.Tags,
-			Components: meta.Components,
-			Machines:   len(meta.Machines),
-			Owners:     meta.Owners,
-			Updated:    meta.Updated,
-			Links:      meta.Links,
-			Body:       string(raw),
+			Path:         rel,
+			Type:         meta.Type,
+			Status:       meta.Status,
+			Title:        meta.Title,
+			Package:      meta.Package,
+			Tags:         meta.Tags,
+			Components:   meta.Components,
+			RefsVerified: rv,
+			RefsDead:     rd,
+			RefsUnknown:  ru,
+			Machines:     len(meta.Machines),
+			Owners:       meta.Owners,
+			Updated:      meta.Updated,
+			Links:        meta.Links,
+			Body:         string(raw),
 		})
 		return nil
 	})

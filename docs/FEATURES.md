@@ -296,11 +296,11 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 - **How it works**: Findings carry the same 2 grades with `DOCTOR` IDs and fix hints. `--fix` repairs only the mechanical class: entry docs, keepers, hook wiring, byte-identical manifest regeneration, and a baseline rewrite that keeps a `.bak`. It never invents legal text, never guesses project paths, and never takes over another tool's hooks. `--format json` keeps stdout machine-readable (`[]` when healthy); repair failures force exit 1.
 - **Guard**: Doctor checks the structure lint assumes; content rules stay with lint. Paths excluded through `pylons.yaml` stay silent.
 
-#### Staleness (`pylon staleness`)
+#### Staleness (`pylon staleness`, `pylon review staleness`)
 
-- **The pain**: Code moves every release while docs sit still, and the map drifts into fiction one minor version at a time.
-- **How it works**: Compares each package document's `updated:` date against its age limit and the repository's history. `--fix` syncs verified dates in frontmatter only.
-- **Guard**: Stale documentation becomes a visible, named finding instead of a slow surprise.
+- **The pain**: Code moves every release while docs sit still, and the map drifts into fiction one minor version at a time. A document can carry yesterday's date and still be dead: it names a file the code deleted or a symbol that moved.
+- **How it works**: The calendar pass compares each package document's `updated:` date against its age limit and the repository's history; `--fix` syncs verified dates in frontmatter only. The reference pass reads the `repo://` paths and `path::symbol` targets every document names, resolves each against the registered checkout at its pinned branch or manifest ref, and grades it `verified`, `dead` (git history proves it existed and it is gone), or `unknown` (no proof either way, likely a typo). Changed documents get the pass during gate lint; `pylon review staleness` covers the staged set and `--all` the full corpus; each `map` and `search` result carries `verified|dead|unknown` counts.
+- **Guard**: A dead reference is a named advisory, never a gate block. Without history proof a name grades `unknown` and stays silent, so a typo can never read as a death; shallow clones fall the same way. The pass sees registered checkouts only.
 
 #### Machine feeds (`pylon manifest`)
 

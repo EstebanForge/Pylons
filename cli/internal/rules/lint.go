@@ -171,6 +171,8 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 
 	if !opts.ChangedOnly {
 		findings = append(findings, scanGraphRules(kbRoot, docs)...)
+	} else {
+		findings = append(findings, scanReferenceStaleness(kbRoot, rawDocs, cfg, opts.AllowExternal)...)
 	}
 	findings = append(findings, scanPlanAndQuirkRules(kbRoot, docs, cfg, opts)...)
 	findings = append(findings, scanLifecycleRules(kbRoot, docs, cfg, opts.HasCode)...)

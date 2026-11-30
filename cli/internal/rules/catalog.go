@@ -86,6 +86,7 @@ var Catalog = map[string]RuleSpec{
 	"PYLON068": {ID: "PYLON068", Name: "alias_claim_collision", Severity: "error", Description: "Two entity docs claim the same surface form, or an alias equals another live entity's name, so search by that name is ambiguous about who answers.", FixHint: "Keep one owner per name: give each entity distinct aliases or archive the stale claimant."},
 	"PYLON069": {ID: "PYLON069", Name: "dead_premise_edge", Severity: "advisory", Description: "A live document still links to, or depends on, a dead record (superseded or archived), so agents following the edge keep citing a dead premise.", FixHint: "Repoint the link or depends_on entry at the live successor, or archive this doc too."},
 	"PYLON070": {ID: "PYLON070", Name: "supersession_pair_mismatch", Severity: "advisory", Description: "The supersession pair is one-sided: one doc names its successor or predecessor and the other does not name it back, so the replacement chain loses one direction.", FixHint: "Add the missing supersedes or superseded_by entry so the pair names both directions."},
+	"PYLON071": {ID: "PYLON071", Name: "stale_reference", Severity: "advisory", Description: "The doc names a code path or symbol that git history shows existed and the tree no longer has, so the doc documents something the code dropped.", FixHint: "Repoint the reference at the moved path or symbol, or archive the doc when nothing live matches it."},
 }
 
 // AllRules returns the sorted rule catalog.

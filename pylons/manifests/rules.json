@@ -467,5 +467,12 @@
     "severity": "advisory",
     "description": "The supersession pair is one-sided: one doc names its successor or predecessor and the other does not name it back, so the replacement chain loses one direction.",
     "fix_hint": "Add the missing supersedes or superseded_by entry so the pair names both directions."
+  },
+  {
+    "id": "PYLON071",
+    "name": "stale_reference",
+    "severity": "advisory",
+    "description": "The doc names a code path or symbol that git history shows existed and the tree no longer has, so the doc documents something the code dropped.",
+    "fix_hint": "Repoint the reference at the moved path or symbol, or archive the doc when nothing live matches it."
   }
 ]
