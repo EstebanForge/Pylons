@@ -27,6 +27,17 @@ var secretProviderRes = []*regexp.Regexp{
 // bearer scheme before the value.
 var secretAssignmentRe = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[_-]?key|authorization)[^:=\n]{0,4}[=:][[:space:]]*(bearer[[:space:]]+)?["']?[A-Za-z0-9/+_.-]{12,}`)
 
+// ScrubSecrets replaces credential shapes with [redacted] using the
+// same provider and assignment patterns the FORCED findings scan
+// with, so a receipt can never become the leak it recorded.
+func ScrubSecrets(text string) string {
+	out := text
+	for _, re := range secretProviderRes {
+		out = re.ReplaceAllString(out, "[redacted]")
+	}
+	return secretAssignmentRe.ReplaceAllString(out, "[redacted]")
+}
+
 // secretAllowMarker exempts exactly the line it sits on. Reference
 // docs quote real provider example keys (the AWS docs key is a known
 // one), and a FORCED rule the baseline cannot suppress needs its own

@@ -25,6 +25,7 @@ Ledger commands accept `--pylons <path>` to point at an explicit ledger; `aroma`
 
 | Command | Purpose |
 |---|---|
+| `pylon receipt [--last N] [--command <name>]` | Print the serve receipt (`_pylon/receipt.jsonl`) as filtered JSONL. The trail exists when the ledger sets `receipts: true`; brief, search, context, and doctor append one credential-scrubbed line per run, rotation keeps the newest 1000. |
 | `pylon brief` | Non-blocking session summary (always exits 0). Prints the counts header, fetch state, an in-flight line (plans in progress or paused, proposals in review), and a per-zone census, capped by `--budget <lines>` (default 4). Dropped sections are announced, never silent. `--format json` carries the full zone and in-flight maps untruncated. |
 | `pylon check <paths...>` | Intersect target paths with `contract.editing`, `contract.unstable`, and `protected:` globs. |
 | `pylon check --plan <plan> <paths...>` | Same check with one accepted or in-progress plan held as yours: its `editing` and `unstable` sets do not stop you. A name that is not an active plan exits 2. |

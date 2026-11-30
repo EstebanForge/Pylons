@@ -22,6 +22,7 @@ import (
 	"github.com/estebanforge/pylons/cli/internal/config"
 	"github.com/estebanforge/pylons/cli/internal/install"
 	"github.com/estebanforge/pylons/cli/internal/protocols"
+	"github.com/estebanforge/pylons/cli/internal/receipt"
 	"github.com/estebanforge/pylons/cli/internal/report"
 	"github.com/estebanforge/pylons/cli/internal/resolve"
 	"github.com/estebanforge/pylons/cli/internal/rules"
@@ -38,6 +39,7 @@ Usage:
   pylon check <paths...> [--plan <plan>] [--stop-block] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon brief            [--budget <lines>] [--format=human|json] [--json] [--pylons <path>]
   pylon import <file.md>... [--type <t>] [--name <kebab>] [--profile okf] [--write] [--pylons <path>]
+  pylon receipt           [--last N] [--command <name>] [--pylons <path>]
   pylon context <paths...> [--plan <plan>] [--preamble] [--format=human|json] [--json] [--pylons <path>]
   pylon context --diff-since <ref> [--manifest] [--format=human|json] [--json] [--pylons <path>]
   pylon context --graph <package> [--depth N] [--format=human|json] [--json] [--pylons <path>]
@@ -162,6 +164,8 @@ func run(args []string) int {
 	mapType, mapTag, mapStatus, mapFolder, mapQuery := "", "", "", "", ""
 	limit := 0
 	briefBudget := 4
+	receiptLast := 0
+	receiptCommand := ""
 	importWrite := false
 	importName := ""
 	importProfile := ""
@@ -232,7 +236,7 @@ func run(args []string) int {
 			syncDetached = true
 		case strings.HasPrefix(arg, "--format="):
 			format = report.Format(strings.TrimPrefix(arg, "--format="))
-		case arg == "--format" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile":
+		case arg == "--format" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command":
 			if i+1 >= len(args) {
 				fmt.Fprintf(os.Stderr, "pylon: flag %s requires a value\n", arg)
 				return 2
@@ -304,6 +308,15 @@ func run(args []string) int {
 				importName = val
 			case "--profile":
 				importProfile = val
+			case "--last":
+				n, err := strconv.Atoi(val)
+				if err != nil || n < 0 {
+					fmt.Fprintln(os.Stderr, "pylon: --last must be a non-negative integer")
+					return 2
+				}
+				receiptLast = n
+			case "--command":
+				receiptCommand = val
 			case "--shape":
 				retroShape = val
 			case "--release-version":
@@ -513,14 +526,18 @@ func run(args []string) int {
 				fmt.Fprintln(os.Stderr, "pylon: format sarif is not supported for session capture")
 				return 2
 			}
-			return cmdCapture(kbRoot, sessionSince, sessionManifest, format)
+			rc := cmdCapture(kbRoot, sessionSince, sessionManifest, format)
+			recordReceipt(kbRoot, receipt.Entry{Command: "context", Targets: []string{"--diff-since " + sessionSince}})
+			return rc
 		}
 		if graphPkg != "" {
 			if format == report.FormatSARIF {
 				fmt.Fprintln(os.Stderr, "pylon: format sarif is not supported for the dependency graph")
 				return 2
 			}
-			return cmdGraph(kbRoot, graphPkg, graphDepth, format)
+			rc := cmdGraph(kbRoot, graphPkg, graphDepth, format)
+			recordReceipt(kbRoot, receipt.Entry{Command: "context", Targets: []string{"--graph " + graphPkg}})
+			return rc
 		}
 		if slicePlan != "" {
 			if len(rest) != 0 {
@@ -531,7 +548,9 @@ func run(args []string) int {
 				fmt.Fprintln(os.Stderr, "pylon: format sarif is not supported for slice context")
 				return 2
 			}
-			return cmdSliceContext(kbRoot, slicePlan, allowExternal, format)
+			rc := cmdSliceContext(kbRoot, slicePlan, allowExternal, format)
+			recordReceipt(kbRoot, receipt.Entry{Command: "context", Targets: []string{"--slice " + slicePlan}})
+			return rc
 		}
 		if len(rest) == 0 {
 			fmt.Fprintln(os.Stderr, "pylon: context requires <paths...>")
@@ -558,6 +577,7 @@ func run(args []string) int {
 			}
 		}
 		rules.Remediate(findings)
+		recordReceipt(kbRoot, receipt.Entry{Command: "context", Targets: rest, Quirks: guardrails})
 		if err := report.Render(os.Stdout, format, findings); err != nil {
 			return 2
 		}
@@ -744,6 +764,18 @@ func run(args []string) int {
 			if !fetchOK {
 				doc["fetch_failed"] = fetchFailedAt.UTC().Format(time.RFC3339)
 			}
+			var served []string
+			served = append(served, "header")
+			if !fetchOK {
+				served = append(served, "fetch-failed")
+			}
+			if inProgress > 0 || paused > 0 || inReview > 0 {
+				served = append(served, "in-flight")
+			}
+			if len(zones) > 0 {
+				served = append(served, "zones")
+			}
+			recordReceipt(kbRoot, receipt.Entry{Command: "brief", Sections: served, Lines: len(served)})
 			_ = json.NewEncoder(os.Stdout).Encode(doc)
 			return 0
 		}
@@ -801,17 +833,23 @@ func run(args []string) int {
 		}
 		slices.SortStableFunc(sections, func(a, b section) int { return a.prio - b.prio })
 		printed := 0
+		var serveServed, serveCuts []string
 		for _, s := range sections {
 			if printed >= briefBudget {
 				hidden := len(sections) - printed
 				// The marker is exempt from the budget: a cap that hides
 				// its own announcement would silently lose information.
 				fmt.Printf("... %d lines hidden (--budget raises the cap)\n", hidden)
+				for _, cut := range sections[printed:] {
+					serveCuts = append(serveCuts, briefSectionName(cut.prio))
+				}
 				break
 			}
 			fmt.Println(s.text)
+			serveServed = append(serveServed, briefSectionName(s.prio))
 			printed++
 		}
+		recordReceipt(kbRoot, receipt.Entry{Command: "brief", Sections: serveServed, Lines: printed, BudgetCuts: serveCuts})
 		return 0
 
 	case "map":
@@ -836,10 +874,17 @@ func run(args []string) int {
 			full = query + " " + strings.Join(expanded, " ")
 		}
 		ranked := filterDocs(docs, "", "", "", "", "", full, limit, queryProjectAliases(kbRoot))
+		var served []string
+		for _, d := range ranked {
+			served = append(served, d.Path)
+		}
+		recordReceipt(kbRoot, receipt.Entry{Command: "search", Query: query, Paths: served})
 		return renderSearch(ranked, expanded, format)
 
 	case "doctor":
 		return cmdDoctor(findPylonsRoot(pylonsPath), fix, format)
+	case "receipt":
+		return receipt.Print(kbRoot, receiptLast, receiptCommand)
 	case "self-update":
 		return cmdSelfUpdate(kbRoot, annFrom, forceHooks, dryRunUpdate)
 
@@ -1227,6 +1272,11 @@ func cmdInstall(kbRoot string, force bool) int {
 		fmt.Printf("pylon install: enabled core.hooksPath .githooks\n")
 	} else {
 		fmt.Printf("pylon install: core.hooksPath already set\n")
+	}
+	if note, err := install.EnsureGitignore(kbRoot); err != nil {
+		fmt.Fprintf(os.Stderr, "pylon install: gitignore: %v\n", err)
+	} else if note != "" {
+		fmt.Printf("pylon install: %s\n", note)
 	}
 	return 0
 }
@@ -1665,6 +1715,30 @@ func renderDocs(docs []docEntry, format report.Format) int {
 		fmt.Printf("%s\t[%s/%s]\t%s\n", d.Path, d.Type, d.Status, d.Title)
 	}
 	return 0
+}
+
+// recordReceipt appends one serve line when the ledger opted in
+// through receipts: true. Fail-open: loading config or writing
+// evidence never blocks the serve being recorded.
+func recordReceipt(kbRoot string, e receipt.Entry) {
+	if cfg, err := config.Load(kbRoot); err == nil && cfg.Receipts {
+		e.Argv = os.Args[1:]
+		receipt.Append(kbRoot, e)
+	}
+}
+
+// briefSectionName names a brief section for the receipt.
+func briefSectionName(prio int) string {
+	switch prio {
+	case 1:
+		return "fetch-failed"
+	case 2:
+		return "in-flight"
+	case 3:
+		return "zones"
+	default:
+		return "header"
+	}
 }
 
 // loadConfigOrWarn keeps commands running on a malformed registry while

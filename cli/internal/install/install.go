@@ -50,6 +50,43 @@ type Result struct {
 // when kbRoot is not inside a git repository, when the KB is not at the
 // repository root (hooks would gate the wrong repo), or when another
 // tool owns core.hooksPath and force is false.
+// EnsureGitignore keeps the receipt directory out of the team tree.
+// Idempotent and fail-open: install reports the outcome and never
+// fails over a gitignore it cannot write.
+func EnsureGitignore(kbRoot string) (string, error) {
+	path := filepath.Join(kbRoot, ".gitignore")
+	const marker = "_pylon/"
+	existing, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	if err == nil {
+		for _, line := range strings.Split(string(existing), "\n") {
+			if strings.TrimSpace(line) == marker {
+				return "", nil
+			}
+		}
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
+			if _, err := f.WriteString("\n"); err != nil {
+				return "", err
+			}
+		}
+		if _, err := f.WriteString(marker + "\n"); err != nil {
+			return "", err
+		}
+		return "appended _pylon/ to .gitignore", nil
+	}
+	if err := os.WriteFile(path, []byte(marker+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	return "wrote .gitignore with _pylon/", nil
+}
+
 func EnsureHooks(kbRoot string, force bool) (Result, error) {
 	var res Result
 

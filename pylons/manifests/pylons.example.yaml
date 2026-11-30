@@ -19,6 +19,11 @@ extensions:
 # never graph docs.
 # exclude: [legacy/**]
 
+# Serve-time audit trail at _pylon/receipt.jsonl (gitignored by
+# pylon install). Off by default; the trail exists no matter which
+# machine served.
+# receipts: true
+
 # Optional custom protocol template overrides (defaults to protocols/<name>.md, then compiled-in templates).
 protocols:
   reflect: protocols/reflect.md

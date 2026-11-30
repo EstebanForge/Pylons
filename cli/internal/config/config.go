@@ -39,6 +39,10 @@ type Config struct {
 	Generate   *[]string         `yaml:"generate"`
 	Schemes    []string          `yaml:"schemes"`
 	Exclude    []string          `yaml:"exclude"`
+	// Receipts opts the ledger into the serve-time audit trail at
+	// _pylon/receipt.jsonl. Ledger-scoped: the trail exists no matter
+	// which machine served.
+	Receipts bool `yaml:"receipts"`
 	// DecisionPrefix names accepted-decision files: <prefix>NNNN-slug.md.
 	// Absent means D.
 	DecisionPrefix string                   `yaml:"decision_prefix"`

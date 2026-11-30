@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/estebanforge/pylons/cli/internal/doctor"
+	"github.com/estebanforge/pylons/cli/internal/receipt"
 	"github.com/estebanforge/pylons/cli/internal/report"
 )
 
@@ -29,8 +30,10 @@ func cmdDoctor(kbRoot string, fix bool, format report.Format) int {
 		prose = os.Stderr
 	}
 	repairFailed := false
+	repairs := 0
 	if fix {
 		fixed, err := doctor.Fix(kbRoot)
+		repairs = len(fixed)
 		if err != nil {
 			fmt.Fprintf(prose, "pylon: doctor --fix: %v\n", err)
 			repairFailed = true
@@ -47,6 +50,18 @@ func cmdDoctor(kbRoot string, fix bool, format report.Format) int {
 		fmt.Fprintf(os.Stderr, "pylon: doctor: %v\n", err)
 		return 2
 	}
+	errors, warnings, infos := 0, 0, 0
+	for _, f := range fs {
+		switch f.Severity {
+		case "error":
+			errors++
+		case "warning":
+			warnings++
+		default:
+			infos++
+		}
+	}
+	recordReceipt(kbRoot, receipt.Entry{Command: "doctor", Errors: errors, Warnings: warnings, Infos: infos, Repairs: repairs})
 	switch format {
 	case report.FormatJSON:
 		if fs == nil {

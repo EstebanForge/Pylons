@@ -3,7 +3,7 @@ title: "Pylons: Feature Guide"
 type: meta
 status: active
 created: 2026-11-20
-updated: 2026-11-29
+updated: 2026-11-30
 tags: [features, workflow, agents, developer-guide]
 ---
 
@@ -173,6 +173,13 @@ An agent with the wrong context ships the wrong thing fast. These features feed 
 - **The pain**: Engineers and agents start work blind. Nobody knows whether the clone they are about to trust is registered, configured, or stale.
 - **How it works**: One command at boot. It never blocks: it reports what it sees and exits 0, and a missing or broken configuration surfaces on stderr instead of failing your session. When the last `pylon sync --detached` background fetch failed, brief prints `FETCH-FAILED <time>` so the failure is never silent. Sections print under a line budget (`--budget`, default 4): fixed priority (header, fetch state, in-flight, zones) and an explicit hidden-lines marker when the budget cuts, so a growing ledger cannot flood the session-start context and nothing disappears quietly.
 - **For agents**: The counts tell an agent the ledger is wired before it plans against it. Deeper state lives one command away in `map` and `check`.
+
+#### Serve receipt (`pylon receipt`)
+
+- **What**: The ledger's own account of what it served: one JSON line per brief, search, context, and doctor run, appended at serve time to `_pylon/receipt.jsonl`.
+- **The pain**: After the fact, "the ledger had it and the session ignored it" is unprovable. A serve that arrived cut or never arrived is invisible.
+- **How it works**: Off until the ledger opts in with `receipts: true`. `pylon install` gitignores the directory, so the trail stays local. Lines carry the timestamp, the command, argv, and the verdict fields: sections served and budget cuts for brief, query and paths served for search, targets and injected quirks for context, a finding-and-repair summary for doctor. Credential shapes scrub to `[redacted]` before the write; rotation keeps the newest 1000 lines. `pylon receipt [--last N] [--command <name>]` prints filtered JSONL for `jq`.
+- **Guard**: Writes fail open: a read-only filesystem or a corrupt receipt never blocks the serve it records. The receipt is write-only evidence: no rule, gate, or search reads it, so it cannot touch determinism. Where a session's self-report and the receipt disagree, the receipt wins.
 
 #### Detached freshness (`pylon sync`)
 

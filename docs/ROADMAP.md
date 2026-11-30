@@ -140,7 +140,7 @@ Agreed 2026-11-26 and deferred. Nothing here is scheduled. These items extend st
 
 ### runtime-enforcement-and-recall
 
-Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts or asks: command-time enforcement for quirk rules, staleness judged by references instead of dates, a receipt of what the ledger served. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.
+Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts: command-time enforcement for quirk rules and staleness judged by references instead of dates. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.
 
 #### enforced-quirks
 - **Problem**: A quirk can claim a guard, and `pylon context` injects quirks as advice, but nothing in the ledger stops a command at the moment it runs. "Never force-push" informs. It does not enforce. The git gates cover commits and pushes only.
@@ -155,18 +155,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 - **Known limits**: The matcher sees the command string only. Variables expanded at run time, a script that runs the forbidden thing inside, shell functions, and aliases are invisible. It does not claim them. The `read` and `write` surfaces depend on the host harness passing the target path; the command surface is the dependable one.
 - **Not in scope**: A resident daemon, an MCP enforcement server, intercepting harness internals, executing anything.
 - **Needs**: Nothing. The matcher and the stage stand alone; adapters are thin and can land one harness at a time.
-
-#### session-receipt
-- **Problem**: The ledger serves context all day (brief, map, search, context injections, gate decisions) and keeps no record of what it served. After the fact, "the ledger had it and the session ignored it" is unprovable, and a serve that arrived cut or never arrived is invisible. The product scope covers audit trail; serving is the one audit surface with no trail.
-- **Design**: An opt-in, append-only receipt at `_pylon/receipt.jsonl` (underscore directories are never linted or indexed). `pylon install` adds the directory to the ledger `.gitignore`. Every serve surface appends one JSON line: timestamp, command, argv, and its verdict fields: brief (sections served, lines, budget cuts), search (query, paths served), context (targets, quirks injected), `gate enforce` (allow, ask, deny with the quirk that decided), doctor (run summary). Content is deterministic; timestamps are the only wall-clock values and they never enter a rule.
-- **Rules**: Writes fail open: a read-only filesystem or a corrupt receipt never blocks a serve. Rotation is deterministic: past a line cap (default 1000) the oldest lines drop. The receipt is write-only evidence: no rule, gate, or search reads it, so it cannot touch engine determinism. Secret scrubbing runs over each line with the same scanner the findings use, replacing hits before the write.
-- **Records win**: The receipt is the engine's account of what ran, written at serve time. Where a session's self-report and the receipt disagree, the receipt wins. It outranks only self-reports; no rule ever reads it.
-- **Design, query**: `pylon receipt [--last N] [--command <name>]` prints filtered lines as JSONL for unix tools and `jq`.
-- **Tests**: Fail first on a serve that drops a budget cut from the receipt, and on a line whose argv carries a secret that was not scrubbed. Pass on read-only failure (the serve exits 0 and writes no line). Rotation drops the oldest lines at the cap. Line shape is byte-stable.
-- **False blocks**: None. Opt-in, fail-open, local.
-- **Known limits**: The receipt records what the ledger served, not what the agent did with it. Tool calls that never touch `pylon` leave no line.
-- **Not in scope**: Transcript capture, telemetry export, a viewer or server, agent-behavior scoring.
-- **Needs**: Nothing.
 
 ## Explicitly Not Adopted
 
