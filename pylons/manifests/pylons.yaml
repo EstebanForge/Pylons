@@ -4,6 +4,10 @@ version: 1
 # External extensions: executable `pylon-ext-<name>` on PATH or in extensions/
 extensions: []
 
+# Serve-time audit trail at _pylon/receipt.jsonl (gitignored by
+# pylon install). Off by default; opt in when wanted.
+# receipts: true
+
 projects: {}
 # Example:
 #   core-api:
