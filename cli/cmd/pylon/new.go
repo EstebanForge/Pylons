@@ -148,7 +148,7 @@ func cmdNew(kbRoot, docType, name, title string, numbered bool) int {
 		fmt.Fprintf(os.Stderr, "pylon: the title must be printable text without control characters\n")
 		return 2
 	}
-	out, err := fillNewFrontMatter(string(data), spec, title, "")
+	out, err := fillNewFrontMatter(string(data), spec, title, "", true)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: the %s template is malformed: %v\n", spec.typ, err)
 		return 2
@@ -201,7 +201,7 @@ func humanizeName(name string) string {
 // document that cannot pass its own lint.
 var newMissingKeyError = errors.New("template frontmatter is missing a mechanical key")
 
-func fillNewFrontMatter(template string, spec *newDocType, title, status string) (string, error) {
+func fillNewFrontMatter(template string, spec *newDocType, title, status string, placeholders bool) (string, error) {
 	if status == "" {
 		status = spec.status
 	}
@@ -219,9 +219,12 @@ func fillNewFrontMatter(template string, spec *newDocType, title, status string)
 	seen := map[string]bool{"title": false, "type": false, "status": false, "created": false, "updated": false}
 	var b strings.Builder
 	for line := range strings.SplitSeq(fm, "\n") {
+		// Only column-zero simple keys are mechanical-key candidates;
+		// indented continuation lines, list items, and comments carry
+		// colons too and must pass through untouched.
 		key := ""
-		if i := strings.IndexByte(line, ':'); i > 0 {
-			key = strings.TrimSpace(line[:i])
+		if k, _, isTop := topKey(line); isTop {
+			key = k
 		}
 		dup := seen[key]
 		switch key {
@@ -251,9 +254,31 @@ func fillNewFrontMatter(template string, spec *newDocType, title, status string)
 		}
 	}
 	// The template body's placeholder heading carries the title, so the
-	// created document reads finished rather than half-stamped.
-	body = newPlaceholderRe.ReplaceAllString(body, title)
+	// created document reads finished rather than half-stamped. Imported
+	// bodies are verbatim: their {{...}} text is content, not a template.
+	if placeholders {
+		body = newPlaceholderRe.ReplaceAllString(body, title)
+	}
 	return "---\n" + b.String() + body, nil
+}
+
+// topKey reports the yaml mapping key of a column-zero simple line:
+// a key line starts at column zero with a bare word before the first
+// colon. Comments, list items, and indented continuation lines are
+// never keys, whatever colons they carry.
+func topKey(line string) (key, val string, ok bool) {
+	if line == "" || line[0] == ' ' || line[0] == '\t' || line[0] == '#' || line[0] == '-' {
+		return "", "", false
+	}
+	i := strings.IndexByte(line, ':')
+	if i <= 0 {
+		return "", "", false
+	}
+	k := line[:i]
+	if strings.ContainsAny(k, " \t") {
+		return "", "", false
+	}
+	return k, line[i+1:], true
 }
 
 // newPlaceholderRe matches a template body placeholder such as

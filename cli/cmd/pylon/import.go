@@ -91,12 +91,8 @@ func cmdImport(kbRoot string, apply bool, docType, name, profile string, sources
 				title = humanizeName(base)
 			}
 			rel := spec.dir + "/" + base + ".md"
-			finalStatus := okfm.status
-			if finalStatus == "" {
-				finalStatus = spec.status
-			}
 			if !apply {
-				fmt.Printf("would write %s (okf %s -> %s, %s) from %s\n", rel, okfm.rawType, spec.typ, okfStatusPart(okfm.rawStatus, finalStatus), src)
+				fmt.Printf("would write %s (okf %s -> %s, %s) from %s\n", rel, okfm.rawType, spec.typ, okfStatusPart(okfm.rawStatus, okfm.status), src)
 				continue
 			}
 			if err := importWriteDoc(kbRoot, src, rel, spec, title, okfm.status, okfm.extra, okfm.block+body, base); err != nil {
@@ -104,7 +100,7 @@ func cmdImport(kbRoot string, apply bool, docType, name, profile string, sources
 				failures++
 				continue
 			}
-			fmt.Printf("wrote %s (okf %s -> %s, %s)\n", rel, okfm.rawType, spec.typ, okfStatusPart(okfm.rawStatus, finalStatus))
+			fmt.Printf("wrote %s (okf %s -> %s, %s)\n", rel, okfm.rawType, spec.typ, okfStatusPart(okfm.rawStatus, okfm.status))
 			continue
 		}
 		if strings.HasPrefix(body, "---\n") {
@@ -156,11 +152,10 @@ func cmdImport(kbRoot string, apply bool, docType, name, profile string, sources
 	return 0
 }
 
-// okfStatusPart renders the status half of the import line: the raw
-// status with its mapped result when the record declared one, else
-// just the type's default.
+// okfStatusPart renders the status half of the import line. A status
+// that lands unchanged shows once, so active never reads as a mapping.
 func okfStatusPart(rawStatus, finalStatus string) string {
-	if rawStatus == "" {
+	if rawStatus == "" || rawStatus == finalStatus {
 		return finalStatus
 	}
 	return rawStatus + " -> " + finalStatus
@@ -183,7 +178,7 @@ func importWriteDoc(kbRoot, src, rel string, spec *newDocType, title, status str
 	if err != nil {
 		return fmt.Errorf("refused %s (the %s template is unreadable: %v)\n", src, spec.typ, err)
 	}
-	out, err := importGraft(string(tmpl), body, spec, title, status, extra)
+	out, err := importGraft(string(tmpl), body, spec, title, status, extra, false)
 	if err != nil {
 		return fmt.Errorf("refused %s (the %s template is malformed: %v)\n", src, spec.typ, err)
 	}
@@ -223,15 +218,25 @@ type okfMapped struct {
 	typ, title, status, rawType, rawStatus string
 	extra                                  []string
 	block, rest, reason                    string
+	leftovers                              yaml.Node
 	ok                                     bool
 }
 
-// okfMap parses an OKF frontmatter block onto the ledger schema: the
-// type table picks the ledger type (--type overrides it), draft
-// becomes proposed, any other status falls to the type default and is
-// recorded, sources keep their resource values, description and tags
-// pass through, and every key with no ledger counterpart is returned
-// in the fenced block. Nothing is invented and nothing drops silently.
+// record and recordNode collect a counterpart-less key: the value
+// node goes into the block verbatim, so dates, versions, and quoting
+// survive the round trip.
+func (m *okfMapped) record(key string, val *yaml.Node) {
+	m.recordNode(key, val)
+}
+
+// okfMap parses an OKF frontmatter block onto the ledger schema. The
+// type table picks the ledger type (--type overrides it), draft maps
+// to proposed only where the target zone allows that status, any
+// other declared status falls to the type default and is recorded,
+// description and tags pass through where the type knows them, and
+// every key with no ledger counterpart is returned in the fenced
+// block as the original yaml nodes, so provenance stays verbatim.
+// Nothing is invented and nothing drops silently.
 func okfMap(body, typeOverride string) (okfMapped, bool) {
 	var m okfMapped
 	if !strings.HasPrefix(body, "---\n") {
@@ -239,96 +244,207 @@ func okfMap(body, typeOverride string) (okfMapped, bool) {
 		return m, false
 	}
 	rest := body[4:]
-	end := strings.Index(rest, "\n---")
+	end := -1
+	off := 0
+	for {
+		nl := strings.IndexByte(rest[off:], '\n')
+		if nl < 0 {
+			break
+		}
+		if strings.TrimRight(rest[off:off+nl], " \t") == "---" {
+			end = off
+			break
+		}
+		off += nl + 1
+	}
 	if end < 0 {
 		m.reason = "the OKF frontmatter block never closes"
 		return m, false
 	}
 	fm := rest[:end]
-	m.rest = rest[end+4:]
-	var raw map[string]any
-	if err := yaml.Unmarshal([]byte(fm), &raw); err != nil || raw == nil {
+	m.rest = strings.TrimLeft(rest[end+4:], "\n")
+	var root yaml.Node
+	if err := yaml.Unmarshal([]byte(fm), &root); err != nil {
 		m.reason = "the OKF frontmatter block is unparseable YAML"
 		return m, false
 	}
-	rawType, _ := raw["type"].(string)
+	if root.Kind != yaml.DocumentNode || len(root.Content) != 1 || root.Content[0].Kind != yaml.MappingNode {
+		m.reason = "the OKF frontmatter must be a yaml mapping"
+		return m, false
+	}
+	type pair struct {
+		key string
+		val *yaml.Node
+	}
+	rawType := ""
+	var pairs []pair
+	top := root.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		kn, vn := top.Content[i], top.Content[i+1]
+		if kn.Value == "type" {
+			if vn.Kind == yaml.ScalarNode {
+				rawType = vn.Value
+				continue
+			}
+			m.reason = "the OKF frontmatter needs a string type key"
+			return m, false
+		}
+		pairs = append(pairs, pair{kn.Value, vn})
+	}
 	if rawType == "" {
 		m.reason = "the OKF frontmatter needs a string type key"
 		return m, false
 	}
 	m.rawType = rawType
-	m.rawStatus, _ = raw["status"].(string)
-	leftovers := map[string]any{}
 	if typeOverride != "" {
 		m.typ = typeOverride
 		if rawType != typeOverride {
-			leftovers["type"] = rawType
+			m.record("type", &yaml.Node{Kind: yaml.ScalarNode, Value: rawType, Tag: "!!str"})
 		}
 	} else if mapped, known := okfTypeMap[rawType]; known {
 		m.typ = mapped
 	} else {
 		m.typ = "reference"
-		leftovers["type"] = rawType
+		m.record("type", &yaml.Node{Kind: yaml.ScalarNode, Value: rawType, Tag: "!!str"})
 	}
-	switch m.rawStatus {
-	case "draft":
-		m.status = "proposed"
-	case "":
-	default:
-		leftovers["status"] = m.rawStatus
-	}
-	if t, isStr := raw["title"].(string); isStr && t != "" {
-		m.title = t
-	}
-	if s, present := raw["sources"]; present {
-		kept := []string{}
-		loss := false
-		if list, isList := s.([]any); isList {
-			for _, e := range list {
-				entry, isMap := e.(map[string]any)
-				if !isMap {
-					loss = true
-					continue
-				}
-				r, hasRes := entry["resource"].(string)
-				if !hasRes || r == "" {
-					loss = true
-					continue
-				}
-				kept = append(kept, r)
+	spec := newDocSpec(m.typ)
+	for _, p := range pairs {
+		switch p.key {
+		case "status":
+			if p.val.Kind != yaml.ScalarNode {
+				m.recordNode(p.key, p.val)
+				continue
 			}
-		} else {
-			loss = true
+			m.rawStatus = p.val.Value
+			if m.rawStatus == "draft" && strings.Contains(spec.dir, "proposals") {
+				m.status = "proposed"
+			} else if m.rawStatus != spec.status {
+				m.status = spec.status
+				m.recordNode(p.key, p.val)
+			}
+		case "title":
+			if s, isStr := scalarText(p.val); isStr && s != "" {
+				m.title = s
+			} else {
+				m.recordNode(p.key, p.val)
+			}
+		case "description":
+			if s, isStr := scalarText(p.val); isStr {
+				m.extra = append(m.extra, okfFmLines("description", s)...)
+			} else {
+				m.recordNode(p.key, p.val)
+			}
+		case "tags":
+			if p.val.Kind == yaml.SequenceNode {
+				m.extra = append(m.extra, okfFmLines("tags", nodeStrings(p.val))...)
+			} else {
+				m.recordNode(p.key, p.val)
+			}
+		case "sources":
+			if !typeKnowsKey(spec.typ, "sources") {
+				m.recordNode(p.key, p.val)
+				continue
+			}
+			kept := []string{}
+			full := false
+			if p.val.Kind == yaml.SequenceNode {
+				for _, entry := range p.val.Content {
+					res, fields := sourceResource(entry)
+					if res == "" || fields {
+						full = true
+						continue
+					}
+					kept = append(kept, res)
+				}
+			} else {
+				full = true
+			}
+			if len(kept) > 0 {
+				m.extra = append(m.extra, okfFmLines("sources", kept)...)
+			}
+			if full {
+				m.recordNode(p.key, p.val)
+			}
+		default:
+			m.recordNode(p.key, p.val)
 		}
-		if len(kept) > 0 {
-			m.extra = append(m.extra, okfFmLines("sources", kept)...)
-		}
-		if loss {
-			leftovers["sources"] = s
-		}
 	}
-	if d, isStr := raw["description"].(string); isStr {
-		m.extra = append(m.extra, okfFmLines("description", d)...)
-	} else if _, present := raw["description"]; present {
-		leftovers["description"] = raw["description"]
-	}
-	if _, present := raw["tags"]; present {
-		m.extra = append(m.extra, okfFmLines("tags", raw["tags"])...)
-	} else if _, present := raw["tags"]; present {
-		leftovers["tags"] = raw["tags"]
-	}
-	delete(raw, "type")
-	delete(raw, "status")
-	delete(raw, "title")
-	delete(raw, "sources")
-	delete(raw, "description")
-	delete(raw, "tags")
-	for k, v := range raw {
-		leftovers[k] = v
-	}
-	m.block = okfBlock(leftovers)
+	m.block = okfBlock(&m.leftovers)
+	m.status = m.resolveStatus(spec)
 	m.ok = true
 	return m, true
+}
+
+// record and recordNode collect a counterpart-less key: the value
+// node goes into the block verbatim, so dates, versions, and quoting
+// survive the round trip.
+func (m *okfMapped) recordNode(key string, val *yaml.Node) {
+	if m.leftovers.Kind == 0 {
+		m.leftovers = yaml.Node{Kind: yaml.MappingNode}
+	}
+	kn := &yaml.Node{Kind: yaml.ScalarNode, Value: key, Tag: "!!str"}
+	m.leftovers.Content = append(m.leftovers.Content, kn, val)
+}
+
+// resolveStatus settles the written status: the mapping result when
+// one applied, else the type's default.
+func (m *okfMapped) resolveStatus(spec *newDocType) string {
+	if m.status != "" {
+		return m.status
+	}
+	return spec.status
+}
+
+// scalarText reads a plain scalar value from a node.
+func scalarText(n *yaml.Node) (string, bool) {
+	if n.Kind != yaml.ScalarNode || n.Tag == "!!null" {
+		return "", false
+	}
+	return n.Value, true
+}
+
+// nodeStrings decodes a sequence of scalar nodes.
+func nodeStrings(n *yaml.Node) []string {
+	out := make([]string, 0, len(n.Content))
+	for _, item := range n.Content {
+		if s, ok := scalarText(item); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// sourceResource reads a sources entry: the resource value plus
+// whether the entry carries anything else, which sends the whole
+// original list to the recorded block.
+func sourceResource(entry *yaml.Node) (resource string, more bool) {
+	if entry.Kind != yaml.MappingNode {
+		return "", true
+	}
+	for i := 0; i+1 < len(entry.Content); i += 2 {
+		if entry.Content[i].Value == "resource" {
+			if s, ok := scalarText(entry.Content[i+1]); ok {
+				resource = s
+			} else {
+				more = true
+			}
+			continue
+		}
+		more = true
+	}
+	return resource, more
+}
+
+// typeKnowsKey reports whether the type's frontmatter schema carries
+// a key; an unknown key would advise on every import, so the value
+// goes to the recorded block instead.
+func typeKnowsKey(typ, key string) bool {
+	for _, k := range resolve.TemplateKeys[typ] {
+		if k == key {
+			return true
+		}
+	}
+	return false
 }
 
 // okfFmLines renders one frontmatter key through the yaml encoder, so
@@ -343,34 +459,62 @@ func okfFmLines(key string, val any) []string {
 
 // okfBlock renders the counterpart-less keys as one fenced yaml block
 // for the top of the body: recorded, never trusted, never dropped.
-func okfBlock(leftovers map[string]any) string {
-	if len(leftovers) == 0 {
+// The fence widens when a recorded value would close it early.
+func okfBlock(top *yaml.Node) string {
+	if len(top.Content) == 0 {
 		return ""
 	}
-	b, err := yaml.Marshal(leftovers)
+	b, err := yaml.Marshal(top)
 	if err != nil {
 		return ""
 	}
-	return "OKF keys without a ledger counterpart:\n\n```yaml\n" + string(b) + "```\n\n"
+	fence := "```"
+	if strings.Contains(string(b), fence) {
+		fence = "````"
+	}
+	return "OKF keys without a ledger counterpart:\n\n" + fence + "yaml\n" + string(b) + fence + "\n\n"
 }
 
 // importGraft keeps the template's frontmatter block and swaps its
 // body for the imported document, so fillNewFrontMatter can fill the
 // mechanical keys over exactly the schema the template declares.
-func importGraft(template, body string, spec *newDocType, title, status string, extra []string) (string, error) {
+func importGraft(template, body string, spec *newDocType, title, status string, extra []string, placeholders bool) (string, error) {
 	rest := template[4:]
 	end := strings.Index(rest, "\n---")
 	if end < 0 {
 		return "", newMissingKeyError
 	}
-	fmTail := ""
+	fm := rest[:end]
 	if len(extra) > 0 {
-		fmTail = "\n" + strings.Join(extra, "\n")
+		fm = replaceExtraKeys(fm, extra)
 	}
 	if !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
-	return fillNewFrontMatter(template[:4+end]+fmTail+"\n---\n"+body, spec, title, status)
+	return fillNewFrontMatter("---\n"+fm+"\n---\n"+body, spec, title, status, placeholders)
+}
+
+// replaceExtraKeys drops the template's own lines for any key the
+// importer supplies, continuation lines included, then appends the
+// supplied lines: a written document carries one of each key.
+func replaceExtraKeys(fm string, extra []string) string {
+	supplied := map[string]bool{}
+	for _, line := range extra {
+		if k, _, ok := topKey(line); ok {
+			supplied[k] = true
+		}
+	}
+	var kept []string
+	inDropped := false
+	for line := range strings.SplitSeq(fm, "\n") {
+		if k, _, isTop := topKey(line); isTop {
+			inDropped = supplied[k]
+		}
+		if !inDropped {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(append(kept, extra...), "\n")
 }
 
 func importToday() string {

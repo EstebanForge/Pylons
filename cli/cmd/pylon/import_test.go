@@ -127,6 +127,23 @@ func TestImportOkfProfile(t *testing.T) {
 		}
 	}
 	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
+	// Zone entry points that link every imported doc, so the
+	// lint-clean assertions judge the import, not fixture hygiene.
+	// Markdown links resolve doc-dir-relative, which is what the
+	// orphan check counts.
+	zoneDoc := func(rel string, links []string) {
+		fm := "---\ntitle: Zone entry\ntype: reference\nstatus: active\n---\n# Zone entry\n\n"
+		for _, l := range links {
+			fm += "- [" + l + "](" + l + ")\n"
+		}
+		write(rel, fm)
+	}
+	zoneDoc(filepath.Join("decisions", "AGENTS.md"), []string{"proposals/cache.md"})
+	zoneDoc(filepath.Join("plans", "AGENTS.md"), []string{"proposals/feature-imported.md"})
+	zoneDoc(filepath.Join("references", "AGENTS.md"), []string{
+		"computation.md", "deprecated.md", "draftref.md", "numstatus.md",
+		"multi.md", "scaltags.md", "rich.md", "fency.md", "brace.md",
+	})
 	tmp := t.TempDir()
 	src := func(name, fm string) string {
 		t.Helper()
@@ -171,7 +188,10 @@ generated:
   actor: agent/claude`)
 	unknown := src("computation.md", "type: attested-computation\ntitle: Computation record")
 	deprecated := src("deprecated.md", "type: reference\nstatus: deprecated\ntitle: Old reference")
-	draftPlan := src("feature-imported.md", "type: plan\nstatus: draft\ntitle: Imported plan")
+	draftPlan := filepath.Join(tmp, "feature-imported.md")
+	if err := os.WriteFile(draftPlan, []byte("---\ntype: plan\nstatus: draft\ntitle: Imported plan\n---\n# Imported plan\n\n## Problem\n\nThe import needed a test.\n\n## Design\n\nThe profile maps the record.\n\n## Milestones\n\n- Ship the profile.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	// Dry-run prints the mapping and writes nothing.
 	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", full, unknown, deprecated, draftPlan)
@@ -213,12 +233,15 @@ generated:
 		"description: How the cache lets go of stale entries.",
 		"tags:",
 		"cache",
-		"sources:",
-		"https://example.com/memo",
 	} {
 		if !strings.Contains(dec, want) {
 			t.Fatalf("decision import must carry %q, got:\n%s", want, dec)
 		}
+	}
+	// The decision schema has no sources key, so the original list is
+	// recorded verbatim in the block instead of Advisoring forever.
+	if !strings.Contains(dec, "id: memo-1") || !strings.Contains(dec, "https://example.com/memo") {
+		t.Fatalf("decision sources must be recorded in the block, got:\n%s", dec)
 	}
 	// The resource-less entry and the counterpart-less keys land in
 	// the fenced block; the body survives verbatim after it.
@@ -248,6 +271,92 @@ generated:
 		t.Fatalf("draft plan must land proposed, got:\n%s", plan)
 	}
 
+	// The contract: imported docs face the full rule set from the
+	// first lint. Every written file must lint clean.
+	code, out, _ = runPylon(t, kb, "lint")
+	if code != 0 {
+		t.Fatalf("imported files must lint clean, got exit %d:\n%s", code, out)
+	}
+	// A draft reference falls to the type default with the draft
+	// recorded: proposed is not a legal status in the references zone.
+	draftRef := src("draftref.md", "type: reference\nstatus: draft\ntitle: Draft reference")
+	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", draftRef)
+	if code != 0 {
+		t.Fatalf("draft reference import must exit 0, got %d: %s", code, out)
+	}
+	dr := read(filepath.Join("references", "draftref.md"))
+	if !strings.Contains(dr, "status: active") || !strings.Contains(dr, "draft") {
+		t.Fatalf("draft reference must fall to the default with the okf status recorded, got:\n%s", dr)
+	}
+	// A non-string status is recorded, never dropped.
+	numStatus := src("numstatus.md", "type: reference\nstatus: 2024\ntitle: Num status")
+	code, _, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", numStatus)
+	if code != 0 {
+		t.Fatal("non-string status must import with the value recorded")
+	}
+	ns := read(filepath.Join("references", "numstatus.md"))
+	fmOnly, _, _ := strings.Cut(ns, "\n---\n")
+	if !strings.Contains(ns, "status: 2024") || strings.Count(fmOnly, "status:") != 1 {
+		t.Fatalf("non-string status must be recorded in the block, once in frontmatter, got:\n%s", ns)
+	}
+	// A multi-line description survives as a block scalar and lints.
+	multi := src("multi.md", "type: reference\ndescription: |-\n  first line here\n  second line here\ntitle: Multi")
+	code, _, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", multi)
+	if code != 0 {
+		t.Fatal("multi-line description must import")
+	}
+	ml := read(filepath.Join("references", "multi.md"))
+	if !strings.Contains(ml, "first line here") || !strings.Contains(ml, "second line here") {
+		t.Fatalf("multi-line description must survive, got:\n%s", ml)
+	}
+	// Scalar tags are recorded, not written as a broken list.
+	scalTags := src("scaltags.md", "type: reference\ntags: grep\ntitle: Scal tags")
+	code, _, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", scalTags)
+	if code != 0 {
+		t.Fatal("scalar tags must import with the value recorded")
+	}
+	st := read(filepath.Join("references", "scaltags.md"))
+	if !strings.Contains(st, "tags: grep") {
+		t.Fatalf("scalar tags must be recorded, got:\n%s", st)
+	}
+	// Sources fields beyond resource are recorded verbatim.
+	rich := src("rich.md", "type: reference\ntitle: Rich\nsources:\n  - id: memo-1\n    resource: https://example.com/rich\n    retrieved_at: 2026-01-01")
+	code, _, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", rich)
+	if code != 0 {
+		t.Fatal("rich sources must import")
+	}
+	rr := read(filepath.Join("references", "rich.md"))
+	if !strings.Contains(rr, "https://example.com/rich") || !strings.Contains(rr, "retrieved_at") {
+		t.Fatalf("resource must map and the original entry must be recorded, got:\n%s", rr)
+	}
+	// A leftover value holding a fence must not break the block.
+	fency := src("fency.md", "type: reference\ntitle: Fency\nnote: 'has ``` inside'")
+	code, _, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", fency)
+	if code != 0 {
+		t.Fatal("fence-breaking leftovers must import")
+	}
+	fy := read(filepath.Join("references", "fency.md"))
+	if strings.Count(fy, "```yaml") != 1 || !strings.Contains(fy, "has ``` inside") {
+		t.Fatalf("the block fence must survive a fence inside a value, got:\n%s", fy)
+	}
+	// Placeholder syntax in an imported body stays verbatim.
+	brace := src("brace.md", "type: reference\ntitle: Brace")
+	braceBody := "# Heading\n\nplaceholder {{KeepMe}} stays\n"
+	if err := os.WriteFile(brace, []byte("---\ntype: reference\ntitle: Brace\n---\n"+braceBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", brace)
+	if code != 0 {
+		t.Fatal("brace import must succeed")
+	}
+	bd := read(filepath.Join("references", "brace.md"))
+	if !strings.Contains(bd, "{{KeepMe}}") {
+		t.Fatalf("imported body must never run through placeholder substitution, got:\n%s", bd)
+	}
+	code, out, _ = runPylon(t, kb, "lint")
+	if code != 0 {
+		t.Fatalf("every imported file must lint clean at the end, got exit %d:\n%s", code, out)
+	}
 	// --type overrides the table and the original type is recorded.
 	code, out, _ = runPylon(t, kb, "import", "--profile", "okf", "--write", "--type", "package", concept)
 	if code != 0 {
