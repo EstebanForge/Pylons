@@ -276,6 +276,10 @@ func refErr(root, ref string) string {
 
 // ReadProjectFile reads rel from git ref when ref != "" and root is a git repo,
 // otherwise safely from the working tree.
+// MaxProjectFileBytes is the per-file read cap; content past it is
+// truncated, so a miss there proves nothing about a symbol.
+func MaxProjectFileBytes() int { return maxProjectFileBytes }
+
 func ReadProjectFile(root, ref, rel string) ([]byte, bool) {
 	if !isSafeRelPath(rel) {
 		return nil, false
@@ -449,6 +453,11 @@ func containsSymbol(data []byte, sym string) bool {
 	re, err := regexp.Compile(pattern)
 	return err == nil && re.Match(data)
 }
+
+// SymbolPresent reports the word-boundary match the symbol resolver
+// uses, exported so staleness can prove history with the same rule
+// that proves the present.
+func SymbolPresent(data []byte, sym string) bool { return containsSymbol(data, sym) }
 
 func isWordByte(b byte) bool {
 	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')

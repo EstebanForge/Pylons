@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/estebanforge/pylons/cli/internal/config"
@@ -39,19 +40,37 @@ const (
 // verdicts per process run, so a corpus walk pays git only for
 // references it has not seen.
 type RefStaleness struct {
-	kbRoot   string
-	cfg      config.Config
-	verdicts map[string]refVerdict
-	noHist   map[string]bool
+	kbRoot    string
+	cfg       config.Config
+	verdicts  map[string]refVerdict
+	noHist    map[string]bool
+	validRefs map[string]bool
+	budget    int
+}
+
+// proofBudget caps the git proof steps one classifier instance may
+// spend, so a corpus walk stays bounded. Walk order is lexical, so
+// which references reach the budget is deterministic; spent-out
+// references grade unknown, never dead.
+const proofBudget = 512
+
+func (s *RefStaleness) spend() bool {
+	if s.budget <= 0 {
+		return false
+	}
+	s.budget--
+	return true
 }
 
 // NewRefStaleness builds the classifier for one ledger.
 func NewRefStaleness(kbRoot string, cfg config.Config) *RefStaleness {
 	return &RefStaleness{
-		kbRoot:   resolve.EvalRoot(kbRoot),
-		cfg:      cfg,
-		verdicts: map[string]refVerdict{},
-		noHist:   map[string]bool{},
+		kbRoot:    resolve.EvalRoot(kbRoot),
+		cfg:       cfg,
+		verdicts:  map[string]refVerdict{},
+		noHist:    map[string]bool{},
+		validRefs: map[string]bool{},
+		budget:    proofBudget,
 	}
 }
 
@@ -63,7 +82,7 @@ func (s *RefStaleness) Classify(content string) (verified, dead, unknown int, de
 	}
 	seen := map[string]bool{}
 	for _, m := range repoRefRe.FindAllString(content, -1) {
-		raw := strings.TrimRight(m, ".,;:!?")
+		raw := strings.TrimRight(m, ".,;:!?*~")
 		if seen[raw] {
 			continue
 		}
@@ -128,16 +147,92 @@ func (s *RefStaleness) classifyFresh(refPart, sym string) refVerdict {
 	if sv.Resolved {
 		return refVerdict{refVerified, "symbol found in " + u.Path}
 	}
-	if s.historyHas(root, ref, "-S"+sym, u.Path) {
+	// A file past the read cap is truncated before the word-boundary
+	// match, so silence there is not evidence of absence.
+	if s.fileOverCap(root, u.Path, ref) {
+		return unknown("file exceeds the read cap")
+	}
+	if s.symbolExisted(root, ref, u.Path, sym) {
 		return refVerdict{refDead, "symbol existed in " + u.Path + " history and is gone"}
 	}
 	return unknown("no history proof")
+}
+
+// symbolProofCommits bounds the history walk proving a symbol existed:
+// each candidate blob is read and matched with the same word-boundary
+// rule the verified check uses, newest commit first. Precision over
+// recall: a symbol removed long ago may exhaust the walk to unknown.
+const symbolProofCommits = 20
+
+func (s *RefStaleness) symbolExisted(root, ref, path, sym string) bool {
+	if s.noHistory(root) {
+		return false
+	}
+	args := []string{"log", "--format=%H"}
+	if ref != "" {
+		args = append(args, ref)
+	}
+	args = append(args, "--", path)
+	if !s.spend() {
+		return false
+	}
+	out, err := resolve.GitRun(root, nil, args...)
+	if err != nil {
+		return false
+	}
+	n := 0
+	for _, h := range strings.Fields(string(out)) {
+		if n >= symbolProofCommits || !s.spend() {
+			return false
+		}
+		n++
+		szOut, err := resolve.GitRun(root, nil, "cat-file", "-s", h+":./"+path)
+		if err != nil || blobOverCap(szOut) {
+			continue
+		}
+		blob, err := resolve.GitRun(root, nil, "show", h+":./"+path)
+		if err != nil {
+			continue
+		}
+		if resolve.SymbolPresent(blob, sym) {
+			return true
+		}
+	}
+	return false
+}
+
+// blobOverCap reads a cat-file -s size; a parse failure counts as
+// over-cap so unprovable blobs skip instead of loading blindly.
+func blobOverCap(out []byte) bool {
+	n, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	return err != nil || n > resolve.MaxProjectFileBytes()
+}
+
+// fileOverCap reports the read cap hiding the symbol's file, both in
+// the working tree and at a pinned ref.
+func (s *RefStaleness) fileOverCap(root, path, ref string) bool {
+	if !s.spend() {
+		return false
+	}
+	if ref != "" {
+		out, err := resolve.GitRun(root, nil, "cat-file", "-s", ref+":./"+path)
+		return err == nil && blobOverCap(out)
+	}
+	target, ok := resolve.SafeJoin(root, path)
+	if !ok {
+		return false
+	}
+	info, err := os.Lstat(target)
+	return err == nil && info.Size() > int64(resolve.MaxProjectFileBytes())
 }
 
 func (s *RefStaleness) pathVerdict(root, path, ref string) refVerdict {
 	unknown := func(reason string) refVerdict { return refVerdict{refUnknown, reason} }
 	if _, ok := resolve.SafeJoin(root, path); !ok {
 		return unknown("unsafe path")
+	}
+	if ref != "" && !s.refValid(root, ref) {
+		return unknown("invalid ref " + ref)
 	}
 	if s.pathExists(root, path, ref) {
 		return refVerdict{refVerified, "exists"}
@@ -148,14 +243,39 @@ func (s *RefStaleness) pathVerdict(root, path, ref string) refVerdict {
 	return unknown("no history proof")
 }
 
-// pathExists reports the file present at ref (or in the working tree
-// when no ref applies), through the same resolver contracts use.
+// pathExists reports the name present in every form: any directory
+// entry in the working tree, or any object (blob or tree) at the
+// pinned ref. A directory is a legitimate reference, so absence must
+// be total before history can call the name dead.
 func (s *RefStaleness) pathExists(root, path, ref string) bool {
-	reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{
-		ExtDir: filepath.Join(s.kbRoot, "extensions"),
-		Ref:    ref,
-	})
-	return reg.Resolve(root, resolve.KindFile, path).Resolved
+	if !s.spend() {
+		return false
+	}
+	if ref != "" {
+		_, err := resolve.GitRun(root, nil, "cat-file", "-e", ref+":./"+path)
+		return err == nil
+	}
+	target, ok := resolve.SafeJoin(root, path)
+	if !ok {
+		return false
+	}
+	_, err := os.Lstat(target)
+	return err == nil
+}
+
+// refValid memoizes that a ref resolves, so a typo'd pin reads as
+// unknown instead of silently judging the wrong tree.
+func (s *RefStaleness) refValid(root, ref string) bool {
+	key := root + "\x00" + ref
+	if v, ok := s.validRefs[key]; ok {
+		return v
+	}
+	if !s.spend() {
+		return false
+	}
+	_, err := resolve.GitRun(root, nil, "rev-parse", "--verify", ref+"^{commit}")
+	s.validRefs[key] = err == nil
+	return err == nil
 }
 
 // registry builds the resolver registry one reference resolves
@@ -184,6 +304,9 @@ func (s *RefStaleness) historyHas(root, ref, extra, path string) bool {
 		args = append(args, extra)
 	}
 	args = append(args, "--", path)
+	if !s.spend() {
+		return false
+	}
 	out, err := resolve.GitRun(root, nil, args...)
 	return err == nil && len(strings.TrimSpace(string(out))) > 0
 }
@@ -195,17 +318,32 @@ func (s *RefStaleness) noHistory(root string) bool {
 		return v
 	}
 	out, err := resolve.GitRun(root, nil, "rev-parse", "--is-shallow-repository")
-	no := err != nil || strings.TrimSpace(string(out)) == "true"
+	// Only a definitive "false" proves history; older git echoing the
+	// flag back must fail closed the same way an error does.
+	no := err != nil || strings.TrimSpace(string(out)) != "false"
 	s.noHist[root] = no
 	return no
 }
 
+// stalenessFindingEligible reports whether a walked document can
+// carry a PYLON071 advisory. Archive is history and the prompts and
+// skills zones never enter the lint corpus, so their dead references
+// stay census data, never findings.
+func stalenessFindingEligible(rel string) bool {
+	return !strings.Contains(rel, "/archive/") &&
+		!strings.HasPrefix(rel, "prompts/") &&
+		!strings.HasPrefix(rel, "skills/")
+}
+
 // scanReferenceStaleness runs the classifier over walked documents
 // and emits one advisory per document holding dead references.
-func scanReferenceStaleness(kbRoot string, rawDocs []corpusDoc, cfg config.Config, allowExternal bool) []report.Finding {
+func scanReferenceStaleness(kbRoot string, rawDocs []corpusDoc, cfg config.Config) []report.Finding {
 	s := NewRefStaleness(kbRoot, cfg)
 	var out []report.Finding
 	for _, d := range rawDocs {
+		if !stalenessFindingEligible(d.rel) {
+			continue
+		}
 		_, dead, _, names := s.Classify(d.content)
 		if dead == 0 {
 			continue
@@ -235,6 +373,7 @@ func ReviewReferenceStaleness(kbRoot string, all bool) []report.Finding {
 	if !all {
 		changed = stagedMarkdownFiles(kbRoot)
 		if len(changed) == 0 {
+			fmt.Fprintln(os.Stderr, "no staged documents; pass --all for the full corpus")
 			return nil
 		}
 	}
@@ -258,7 +397,7 @@ func ReviewReferenceStaleness(kbRoot string, all bool) []report.Finding {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		if strings.HasPrefix(rel, "._") || !strings.Contains(rel, "/") {
+		if strings.HasPrefix(rel, "._") || !strings.Contains(rel, "/") || !stalenessFindingEligible(rel) {
 			return nil
 		}
 		for _, pat := range cfg.Exclude {

@@ -172,7 +172,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	if !opts.ChangedOnly {
 		findings = append(findings, scanGraphRules(kbRoot, docs)...)
 	} else {
-		findings = append(findings, scanReferenceStaleness(kbRoot, rawDocs, cfg, opts.AllowExternal)...)
+		findings = append(findings, scanReferenceStaleness(kbRoot, rawDocs, cfg)...)
 	}
 	findings = append(findings, scanPlanAndQuirkRules(kbRoot, docs, cfg, opts)...)
 	findings = append(findings, scanLifecycleRules(kbRoot, docs, cfg, opts.HasCode)...)
@@ -512,7 +512,9 @@ func readBounded(p string) (string, error) {
 }
 
 func stagedMarkdownFiles(kbRoot string) map[string]bool {
-	out, err := resolve.GitRun(kbRoot, nil, "diff", "--cached", "--name-only", "--diff-filter=ACMR")
+	// --relative keeps paths ledger-relative: a ledger inside a repo
+	// subdirectory otherwise matches nothing staged.
+	out, err := resolve.GitRun(kbRoot, nil, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "--relative")
 	if err != nil {
 		return nil
 	}
