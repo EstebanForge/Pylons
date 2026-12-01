@@ -262,12 +262,12 @@ func (r *Registry) tryExternalExtension(projectRoot string, kind Kind, id string
 		if name != prefix && name != string(kind) {
 			continue
 		}
-		bin := r.findExternalBinary(name)
-		if bin == "" {
-			continue
-		}
 		if !r.allowExternal {
 			return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "external extensions disabled (pass --allow-external-extensions)"}, true
+		}
+		bin := r.findExternalBinary(name)
+		if bin == "" {
+			return Verdict{Kind: kind, ID: id, Resolved: false, Detail: fmt.Sprintf("extension binary pylon-ext-%s not found", name)}, true
 		}
 		reqBytes, err := json.Marshal(extRequest{SchemaVersion: 1, Kind: string(kind), ID: id, Root: projectRoot})
 		if err != nil {
@@ -276,6 +276,9 @@ func (r *Registry) tryExternalExtension(projectRoot string, kind Kind, id string
 		var resp extResponse
 		if err := runExternalJSON(bin, reqBytes, &resp); err != nil {
 			return Verdict{Kind: kind, ID: id, Resolved: false, Detail: err.Error()}, true
+		}
+		if resp.Error != "" {
+			return Verdict{Kind: kind, ID: id, Resolved: false, Detail: resp.Error}, true
 		}
 		return Verdict{Kind: kind, ID: id, Resolved: resp.Resolved, Detail: resp.Detail}, true
 	}
@@ -301,10 +304,19 @@ func runExternalJSON(bin string, reqBytes []byte, response any) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("extension start failed: %w", err)
 	}
-	out, readErr := io.ReadAll(io.LimitReader(stdout, maxExtStdoutBytes))
+	out, readErr := io.ReadAll(io.LimitReader(stdout, maxExtStdoutBytes+1))
 	waitErr := cmd.Wait()
-	if readErr != nil || waitErr != nil {
-		return errors.New("extension failed")
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return errors.New("extension timed out")
+	}
+	if readErr != nil {
+		return fmt.Errorf("extension stdout read failed: %w", readErr)
+	}
+	if len(out) > maxExtStdoutBytes {
+		return fmt.Errorf("extension stdout exceeded %d bytes", maxExtStdoutBytes)
+	}
+	if waitErr != nil {
+		return fmt.Errorf("extension failed: %w", waitErr)
 	}
 	if err := json.Unmarshal(bytes.TrimSpace(out), response); err != nil {
 		return errors.New("invalid extension JSON")

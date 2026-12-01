@@ -5,6 +5,7 @@ package rules
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -103,7 +104,15 @@ func UpdateBaseline(kbRoot string, findings []report.Finding) error {
 func ApplyBaseline(kbRoot string, findings []report.Finding) (kept []report.Finding, accepted, stale int) {
 	data, err := os.ReadFile(baselinePath(kbRoot))
 	if err != nil {
-		return findings, 0, 0
+		if errors.Is(err, os.ErrNotExist) {
+			return findings, 0, 0
+		}
+		reject := errFinding("PYLON001", "manifests/baseline.json", 1,
+			"unreadable manifests/baseline.json: "+err.Error())
+		out := make([]report.Finding, 0, len(findings)+1)
+		out = append(out, findings...)
+		out = append(out, reject)
+		return out, 0, 0
 	}
 	var b Baseline
 	if json.Unmarshal(data, &b) != nil || b.Version != 1 {

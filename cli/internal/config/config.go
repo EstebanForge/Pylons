@@ -45,8 +45,11 @@ type Config struct {
 	Receipts bool `yaml:"receipts"`
 	// DecisionPrefix names accepted-decision files: <prefix>NNNN-slug.md.
 	// Absent means D.
-	DecisionPrefix string                   `yaml:"decision_prefix"`
-	Projects       map[string]ProjectConfig `yaml:"projects"`
+	DecisionPrefix string `yaml:"decision_prefix"`
+	// NoVerify controls whether git commit --no-verify is blocked ("deny",
+	// default when absent) or permitted with a trailer ("allow").
+	NoVerify string                   `yaml:"no_verify"`
+	Projects map[string]ProjectConfig `yaml:"projects"`
 }
 
 // GeneratedManifests is the closed set of manifests the gate hooks
@@ -77,6 +80,15 @@ func (c Config) DecisionPrefixOrDefault() string {
 	return c.DecisionPrefix
 }
 
+// NoVerifyMode returns "allow" only when no_verify is explicitly "allow";
+// absent or "deny" returns "deny".
+func (c Config) NoVerifyMode() string {
+	if c.NoVerify == "allow" {
+		return "allow"
+	}
+	return "deny"
+}
+
 // ProjectConfig describes one tracked repository or project.
 type ProjectConfig struct {
 	Path       string        `yaml:"path"`
@@ -101,6 +113,16 @@ func Load(root string) (Config, error) {
 		}
 		return cfg, err
 	}
+	return ParseBytes(data)
+}
+
+// ParseBytes decodes and validates a pylons.yaml document.
+func ParseBytes(data []byte) (Config, error) {
+	cfg := Config{
+		Version:  1,
+		Projects: map[string]ProjectConfig{},
+	}
+	var err error
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return cfg, err
 	}
@@ -171,6 +193,9 @@ func Load(root string) (Config, error) {
 	}
 	if cfg.DecisionPrefix != "" && !decisionPrefixRe.MatchString(cfg.DecisionPrefix) {
 		return cfg, errors.New("decision_prefix: must be one to four uppercase letters, got " + cfg.DecisionPrefix)
+	}
+	if cfg.NoVerify != "" && cfg.NoVerify != "deny" && cfg.NoVerify != "allow" {
+		return cfg, errors.New("no_verify: must be 'deny' or 'allow', got " + cfg.NoVerify)
 	}
 	if cfg.Generate != nil {
 		for _, g := range *cfg.Generate {

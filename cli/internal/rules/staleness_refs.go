@@ -371,7 +371,17 @@ func ReviewReferenceStaleness(kbRoot string, all bool) []report.Finding {
 	}
 	var changed map[string]bool
 	if !all {
-		changed = stagedMarkdownFiles(kbRoot)
+		var stagedErr error
+		changed, stagedErr = stagedMarkdownFiles(kbRoot)
+		if stagedErr != nil {
+			return []report.Finding{{
+				RuleID:   "PYLON001",
+				Severity: report.SeverityError,
+				Grade:    report.GradeForced,
+				File:     "manifests/pylons.yaml",
+				Message:  "failed to read staged git files: " + stagedErr.Error(),
+			}}
+		}
 		if len(changed) == 0 {
 			fmt.Fprintln(os.Stderr, "no staged documents; pass --all for the full corpus")
 			return nil

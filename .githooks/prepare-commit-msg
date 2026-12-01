@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Pylons prepare-commit-msg gate shim: enforces the no-verify guard in
+# the compiled engine (pylon gate prepare-commit-msg). Enable with: pylon install
+
+set -euo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+find_bin() {
+    local cand
+    for cand in "$DIR/bin/pylon" "$DIR/bin/pylon.exe" "$DIR/pylons/bin/pylon"; do
+        [[ -x "$cand" ]] && { printf '%s\n' "$cand"; return 0; }
+    done
+    command -v pylon 2>/dev/null
+}
+
+if ! BIN="$(find_bin)"; then
+    echo "pylon: no pylon binary found (build: cd cli && go build -o ../pylons/bin/pylon ./cmd/pylon)" >&2
+    exit 1
+fi
+
+exec "$BIN" gate prepare-commit-msg "$@"

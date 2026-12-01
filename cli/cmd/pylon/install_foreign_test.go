@@ -44,7 +44,7 @@ func writeForeignHooks(t *testing.T, root string) {
 	if err := os.MkdirAll(filepath.Join(root, ".githooks"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"pre-commit", "pre-push"} {
+	for _, name := range []string{"pre-commit", "pre-push", "prepare-commit-msg"} {
 		p := filepath.Join(root, ".githooks", name)
 		if err := os.WriteFile(p, []byte("#!/bin/sh\necho foreign\n"), 0o755); err != nil {
 			t.Fatal(err)

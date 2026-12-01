@@ -5,6 +5,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -15,6 +16,15 @@ import (
 // gates block forever on debt the operator already accepted.
 func TestGateAppliesBaseline(t *testing.T) {
 	kb := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-b", "main"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", kb}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
 	if err := os.MkdirAll(filepath.Join(kb, "manifests"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +57,12 @@ func TestGateAppliesBaseline(t *testing.T) {
 	// Record the debt, then the gate must pass.
 	if code, _, _ := runPylon(t, kb, "lint", "--update-baseline"); code != 0 {
 		t.Fatalf("update-baseline: %d", code)
+	}
+	if out, err := exec.Command("git", "-C", kb, "add", "-Af", ".").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", kb, "commit", "-m", "init").CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v\n%s", err, out)
 	}
 	if code, _, _ := runPylon(t, kb, "gate", "pre-push"); code != 0 {
 		t.Fatalf("baselined debt must pass pre-push, got %d", code)

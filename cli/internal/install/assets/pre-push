@@ -24,4 +24,4 @@ if ! BIN="$(find_bin)"; then
     exit 1
 fi
 
-exec "$BIN" gate pre-push
+exec "$BIN" gate pre-push "$@"

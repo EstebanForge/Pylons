@@ -245,7 +245,7 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 
 #### Gate hooks (`pylon install`)
 
-- **What**: Shipped pre-commit and pre-push hooks wired with one command. The commit gate lints staged files after verifying index parity (`PYLON073`); the push gate verifies pushed ref trees match `HEAD` and the tracked tree is clean (`PYLON073`), then checks manifest freshness, full-corpus lint, and quirk source integrity.
+- **What**: Shipped pre-commit, pre-push, and prepare-commit-msg hooks wired with one command. The commit gate lints staged files after verifying index parity (`PYLON073`) and stamps the validated tree; `prepare-commit-msg` blocks `git commit --no-verify` unless `no_verify: allow` is set in `manifests/pylons.yaml` (in which case it records `Pylon-Gate: skipped`); the push gate verifies pushed ref trees match `HEAD` and the tracked tree is clean (`PYLON073`), then checks manifest freshness, full-corpus lint, and quirk source integrity.
 - **The pain**: A checker that runs only when someone remembers is a checker that runs once a quarter. Drift lands in history before anyone looks.
 - **How it works**: `pylon install` writes `.githooks/` and sets `core.hooksPath`, idempotently. The hooks fail closed: no `pylon` binary means a blocked gate, with an explicit `PYLON_HOOKS_OPTIONAL=1` opt-out. `pylon init` wires the hooks itself inside a git repository.
 - **Guard**: The installer refuses a pylon below a repository root and refuses to clobber another tool's hook configuration unless `--force`.

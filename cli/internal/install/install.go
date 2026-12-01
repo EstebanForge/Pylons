@@ -17,10 +17,10 @@ import (
 	"github.com/estebanforge/pylons/cli/internal/resolve"
 )
 
-//go:embed assets/pre-commit assets/pre-push
+//go:embed assets/pre-commit assets/pre-push assets/prepare-commit-msg
 var assets embed.FS
 
-var hookNames = []string{"pre-commit", "pre-push"}
+var hookNames = []string{"pre-commit", "pre-push", "prepare-commit-msg"}
 
 // ErrNotGit reports that the target is not inside a git repository.
 var ErrNotGit = errors.New("not inside a git repository")

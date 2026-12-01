@@ -911,10 +911,10 @@ func run(args []string) int {
 
 	case "gate":
 		if len(rest) == 0 {
-			fmt.Fprintln(os.Stderr, "pylon: gate requires 'pre-commit' or 'pre-push'")
+			fmt.Fprintln(os.Stderr, "pylon: gate requires 'pre-commit', 'pre-push', or 'prepare-commit-msg'")
 			return 2
 		}
-		return runGate(kbRoot, rest[0])
+		return runGate(kbRoot, rest[0], rest[1:]...)
 
 	case "manifest":
 		if len(rest) == 0 {

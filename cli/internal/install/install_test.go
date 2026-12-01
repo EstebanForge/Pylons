@@ -32,7 +32,7 @@ func stubBinary(t *testing.T, root string) {
 func hookFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
 	m := map[string]string{}
-	for _, name := range []string{"pre-commit", "pre-push"} {
+	for _, name := range []string{"pre-commit", "pre-push", "prepare-commit-msg"} {
 		b, err := os.ReadFile(filepath.Join(root, ".githooks", name))
 		if err != nil {
 			t.Fatalf("read %s: %v", name, err)
@@ -59,8 +59,8 @@ func TestEnsureHooksFreshRepo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureHooks: %v", err)
 	}
-	if len(res.WroteHooks) != 2 {
-		t.Errorf("WroteHooks = %v, want both hook files", res.WroteHooks)
+	if len(res.WroteHooks) != 3 {
+		t.Errorf("WroteHooks = %v, want all three hook files", res.WroteHooks)
 	}
 	if len(res.SkippedHooks) != 0 {
 		t.Errorf("SkippedHooks = %v, want empty", res.SkippedHooks)
@@ -99,8 +99,8 @@ func TestEnsureHooksNoOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureHooks: %v", err)
 	}
-	if res.WroteHooks == nil || len(res.WroteHooks) != 1 || res.WroteHooks[0] != "pre-push" {
-		t.Errorf("WroteHooks = %v, want [pre-push]", res.WroteHooks)
+	if res.WroteHooks == nil || len(res.WroteHooks) != 2 || res.WroteHooks[0] != "pre-push" || res.WroteHooks[1] != "prepare-commit-msg" {
+		t.Errorf("WroteHooks = %v, want [pre-push prepare-commit-msg]", res.WroteHooks)
 	}
 	if len(res.DriftedHooks) != 1 || res.DriftedHooks[0] != "pre-commit" {
 		t.Errorf("DriftedHooks = %v, want [pre-commit]", res.DriftedHooks)
@@ -146,7 +146,7 @@ func TestEnsureHooksBinaryMissing(t *testing.T) {
 }
 
 func TestEmbeddedAssetsMatchRepoHooks(t *testing.T) {
-	for _, name := range []string{"pre-commit", "pre-push"} {
+	for _, name := range []string{"pre-commit", "pre-push", "prepare-commit-msg"} {
 		repo, err := os.ReadFile(filepath.Join(repoRoot(t), ".githooks", name))
 		if err != nil {
 			t.Fatalf("repo .githooks/%s: %v", name, err)

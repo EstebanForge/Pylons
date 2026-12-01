@@ -4,6 +4,7 @@
 package rules
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -87,7 +88,17 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 
 	var changedSet map[string]bool
 	if opts.ChangedOnly {
-		changedSet = stagedMarkdownFiles(kbRoot)
+		var stagedErr error
+		changedSet, stagedErr = stagedMarkdownFiles(kbRoot)
+		if stagedErr != nil {
+			return []report.Finding{{
+				RuleID:   "PYLON001",
+				Severity: report.SeverityError,
+				Grade:    report.GradeForced,
+				File:     "manifests/pylons.yaml",
+				Message:  "failed to read staged git files: " + stagedErr.Error(),
+			}}
+		}
 	}
 
 	var findings []report.Finding
@@ -96,6 +107,11 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	var junk []string
 	_ = filepath.WalkDir(kbRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			rel, relErr := filepath.Rel(kbRoot, p)
+			if relErr != nil || rel == "." {
+				rel = kbRoot
+			}
+			findings = append(findings, errFinding("PYLON001", filepath.ToSlash(rel), 1, "unreadable path: "+err.Error()))
 			return nil
 		}
 		if d.IsDir() {
@@ -142,6 +158,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 
 		content, readErr := readBounded(p)
 		if readErr != nil {
+			findings = append(findings, errFinding("PYLON001", rel, 1, "unreadable document: "+readErr.Error()))
 			return nil
 		}
 		if opts.Fix {
@@ -504,19 +521,22 @@ func readBounded(p string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxDocBytes))
+	data, err := io.ReadAll(io.LimitReader(f, maxDocBytes+1))
 	if err != nil {
 		return "", err
+	}
+	if len(data) > maxDocBytes {
+		return "", fmt.Errorf("document exceeds %d bytes", maxDocBytes)
 	}
 	return string(data), nil
 }
 
-func stagedMarkdownFiles(kbRoot string) map[string]bool {
+func stagedMarkdownFiles(kbRoot string) (map[string]bool, error) {
 	// --relative keeps paths ledger-relative: a ledger inside a repo
 	// subdirectory otherwise matches nothing staged.
 	out, err := resolve.GitRun(kbRoot, nil, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "--relative")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	set := make(map[string]bool)
 	for _, line := range strings.Split(string(out), "\n") {
@@ -525,7 +545,7 @@ func stagedMarkdownFiles(kbRoot string) map[string]bool {
 			set[line] = true
 		}
 	}
-	return set
+	return set, nil
 }
 
 func tryFixFolderMismatch(kbRoot, rel, content string) string {

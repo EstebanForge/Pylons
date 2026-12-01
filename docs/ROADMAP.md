@@ -27,31 +27,6 @@ Agreed 2026-11-23 and deferred. Nothing here is scheduled. Every gate runs on on
 - **Known limits**: GitHub.com has no receive hook. Rulesets have no commit-message rule.
 - **Needs**: Nothing. Build it first.
 
-#### bypass-corpus
-- **Problem**: No test drives a real commit or a push through the shipped hooks. Each hole is invisible until someone hits it.
-- **Design**: One end-to-end test. Build the binary into a temp dir, init a repository and a bare remote, run `pylon install`, then drive real `git commit` and `git push` commands through the shims. A table maps each step to its result: normal commit, `--no-verify`, plumbing commit (`commit-tree` then `update-ref`), partially staged document, untracked package document, pushed tree that is not the linted tree, a commit that sets `no_verify: allow`, `commit -a`, `commit <path>`, rebase, cherry-pick, revert, merge, `git am`, amend.
-- **Rule**: Assert the open paths as open. When a later item closes one, its row flips; that flip is the proof.
-- **Not in scope**: A per-rule skip variable such as `SKIP=<rule>`. It is a silent bypass that the committer controls. The committed baseline stays the only opt-out.
-- **Needs**: Nothing. Build it with the first item that must flip a row.
-
-#### no-verify-guard
-- **Problem**: `git commit --no-verify` skips the commit gate and leaves no trace. `prepare-commit-msg` is the one commit hook that `--no-verify` does not skip, and its non-zero exit aborts the commit.
-- **Design, key**: `no_verify: deny|allow` in `manifests/pylons.yaml`. Absent means deny. Read the key from `HEAD` and from the index; the stricter value wins, so one commit cannot loosen the key and use it in the same step. No environment variable turns the guard off. `PYLON_HOOKS_OPTIONAL` is ignored in deny mode.
-- **Design, stamp**: The last step of the commit gate writes the index tree (`git write-tree`) and the engine version into the git dir.
-- **Design, stage**: Add `gate prepare-commit-msg <file> <source> [<sha>]`. The `gate` command and the shims must pass the hook arguments through; today the stage name is the only argument. In deny mode, abort when the stamp is missing or its tree differs from the current `git write-tree`. The message names the fix: commit again without `--no-verify`.
-- **Exemptions**: Merge and squash sources. The state files `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-merge/`, and `rebase-apply/`. Rebase and cherry-pick replays are expected to run no commit gate and to call this hook; prove both with the corpus first.
-- **Install**: Add the shim to the embedded hook assets and to the hook name list. `self-update` does not touch `.githooks`, so every clone runs `pylon install` once more.
-- **Tests**: Through the corpus. Deny plus `--no-verify` aborts. Allow plus `--no-verify` commits with the skipped marker. A normal commit passes. `commit -a` and `commit <path>` pass. Rebase, cherry-pick, revert, and merge are not blocked.
-- **Known limits**: `git push --no-verify`, `-c core.hooksPath=`, plumbing commits, and a deleted shim stay open; the server boundary covers them. `git am` and automatic merge commits run no Pylons hook today. Git calls `applypatch-msg`, `pre-applypatch`, and `pre-merge-commit` for them, and the ledger ships none. This stage sees merges and exempts them. It never sees `git am`. A `reference-transaction` hook was rejected: it fires on every ref update, fetch included.
-- **Needs**: The bypass corpus.
-
-#### bypass-marker
-- **Problem**: In allow mode a skipped gate leaves no trace in the history.
-- **Design**: The `prepare-commit-msg` stage writes `Pylon-Gate: skipped` when allow mode is on and no stamp matches. Write it with `git interpret-trailers --in-place --if-exists replace`, so an amend does not duplicate it.
-- **Not in scope**: A `pass` receipt with a rule-set hash and an engine version. CI re-runs every rule and needs no claim from the author. The hash also changes with each baseline payment.
-- **Known limits**: A cherry-pick copies the marker onto a new commit. A squash merge can drop trailers.
-- **Needs**: The `prepare-commit-msg` stage from no-verify-guard, and the server boundary.
-
 #### history-aware-rules
 - **Problem**: Two ledger rules exist as prose only: an accepted decision is immutable, and a quirk is append-only. State-based lint cannot see an in-place edit or an illegal status change.
 - **Design**: A history pass over staged documents that compares the `HEAD` blob with the index blob, on the pattern of the gate-surface rule. Three `FORCED` rules with the next free IDs: a decision edited in place (only `status`, `updated`, and the archive location may change), a quirk body that is not append-only, and a status change outside a declared edge.
@@ -171,13 +146,6 @@ Agreed 2026-12-01 and deferred. Nothing here is scheduled. These items strengthe
 - **Tests**: Verify that replaying the same `PYLON_SIM_SEED` produces identical findings and exit codes, and that clock-advancing simulations trigger `PYLON028` at exact day boundaries.
 - **Not in scope**: Simulating target application runtimes or network I/O.
 - **Needs**: Nothing.
-
-#### fail-closed-io-and-extensions
-- **Problem**: A silent fallback (treating a failed git index read, unreadable file, malformed config, or missing/timed-out extension as "zero findings") hides broken enforcement behind an exit 0 pass.
-- **Design**: Audit all read paths in `cli/internal/config/`, `cli/internal/resolve/`, and `cli/internal/rules/` to enforce a strict fail-closed contract: any I/O error, git object read failure, truncated extension stdout (`maxExtStdoutBytes`), or missing configured extension must surface as a typed error or `FORCED` finding (exit 1 or 2), never an empty result set.
-- **Tests**: Table tests injecting unreadable files, corrupt git index states, truncated extension JSON, and missing `pylon-ext-*` binaries; assert non-zero exit and explicit diagnostic output.
-- **Not in scope**: Changing exit code contracts (`0` clean/advisory, `1` FORCED, `2` usage/setup error, `3` no ledger root, `4` self-update drift).
-- **Needs**: Complements the shipped `object-in-transit` gate checks.
 
 #### unified-check-pipeline
 - **Problem**: `pylon lint`, `pylon gate pre-commit`, `pylon gate pre-push`, and `pylon review` share rule catalogs, but input validation, scope resolution, and runner wiring can still diverge across subcommands, letting a bug or bypass affect one gate while passing another.

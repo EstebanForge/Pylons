@@ -16,19 +16,24 @@ import (
 	"github.com/estebanforge/pylons/cli/internal/report"
 	"github.com/estebanforge/pylons/cli/internal/resolve"
 	"github.com/estebanforge/pylons/cli/internal/rules"
+	"github.com/estebanforge/pylons/cli/internal/version"
 )
+
+const commitStampFile = "pylon-commit-stamp"
 
 // runGate is the engine-owned gate entry the hook shims call. All
 // gate logic lives here so hook files stay thin enough to survive
 // external tooling that regenerates them.
-func runGate(kbRoot, stage string) int {
+func runGate(kbRoot, stage string, args ...string) int {
 	switch stage {
 	case "pre-commit":
 		return gatePreCommit(kbRoot)
 	case "pre-push":
 		return gatePrePush(kbRoot)
+	case "prepare-commit-msg":
+		return gatePrepareCommitMsg(kbRoot, args)
 	default:
-		fmt.Fprintln(os.Stderr, "pylon: gate requires 'pre-commit' or 'pre-push'")
+		fmt.Fprintln(os.Stderr, "pylon: gate requires 'pre-commit', 'pre-push', or 'prepare-commit-msg'")
 		return 2
 	}
 }
@@ -112,7 +117,138 @@ func gatePreCommit(kbRoot string) int {
 			return 1
 		}
 	}
+	if err := writeCommitStamp(kbRoot); err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: write commit gate stamp: %v\n", err)
+		return 1
+	}
 	return 0
+}
+
+func gatePrepareCommitMsg(kbRoot string, args []string) int {
+	if len(args) < 1 || strings.TrimSpace(args[0]) == "" {
+		fmt.Fprintln(os.Stderr, "pylon: gate prepare-commit-msg requires <msg-file> [<source> [<sha>]]")
+		return 2
+	}
+	msgFile := args[0]
+	source := ""
+	if len(args) >= 2 {
+		source = args[1]
+	}
+	if source == "merge" || source == "squash" {
+		return 0
+	}
+	if gitDir, err := gitDirPath(kbRoot); err == nil {
+		for _, state := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"} {
+			if _, statErr := os.Stat(filepath.Join(gitDir, state)); statErr == nil {
+				return 0
+			}
+		}
+		// Clean git revert --no-edit runs prepare-commit-msg with source "message"
+		// and MERGE_MSG present before writing REVERT_HEAD.
+		if source == "message" {
+			if _, statErr := os.Stat(filepath.Join(gitDir, "MERGE_MSG")); statErr == nil {
+				return 0
+			}
+		}
+	}
+	if consumeValidCommitStamp(kbRoot) {
+		return 0
+	}
+	mode, err := effectiveNoVerifyMode(kbRoot)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: invalid manifests/pylons.yaml: %v\n", err)
+		return 1
+	}
+	if mode == "allow" {
+		if _, err := gitOut(kbRoot, "interpret-trailers", "--in-place", "--if-exists", "replace", "--trailer", "Pylon-Gate: skipped", msgFile); err != nil {
+			fmt.Fprintf(os.Stderr, "pylon: write Pylon-Gate trailer: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "pylon: commit gate was skipped or index changed; commit again without --no-verify")
+	return 1
+}
+
+func gitDirPath(kbRoot string) (string, error) {
+	out, err := gitOut(kbRoot, "rev-parse", "--git-dir")
+	if err != nil {
+		return "", err
+	}
+	p := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(kbRoot, p)
+	}
+	return filepath.Clean(p), nil
+}
+
+func writeCommitStamp(kbRoot string) error {
+	gitDir, err := gitDirPath(kbRoot)
+	if err != nil {
+		// Non-git ledger directories have no commit hooks to stamp.
+		return nil
+	}
+	treeOut, err := gitOut(kbRoot, "write-tree")
+	if err != nil {
+		return err
+	}
+	payload := strings.TrimSpace(string(treeOut)) + "\n" + version.Version + "\n"
+	return os.WriteFile(filepath.Join(gitDir, commitStampFile), []byte(payload), 0o600)
+}
+
+func consumeValidCommitStamp(kbRoot string) bool {
+	gitDir, err := gitDirPath(kbRoot)
+	if err != nil {
+		return false
+	}
+	stampPath := filepath.Join(gitDir, commitStampFile)
+	data, err := os.ReadFile(stampPath)
+	if err != nil {
+		return false
+	}
+	_ = os.Remove(stampPath)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 {
+		return false
+	}
+	treeOut, err := gitOut(kbRoot, "write-tree")
+	if err != nil {
+		return false
+	}
+	return lines[0] == strings.TrimSpace(string(treeOut)) && lines[1] == version.Version
+}
+
+// effectiveNoVerifyMode reads no_verify from HEAD and the index; the
+// stricter value wins so one commit cannot loosen the key and use it.
+func effectiveNoVerifyMode(kbRoot string) (string, error) {
+	indexMode, err := readNoVerifyFromGitObject(kbRoot, ":./manifests/pylons.yaml")
+	if err != nil {
+		return "deny", err
+	}
+	if _, headErr := gitOut(kbRoot, "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+		return indexMode, nil
+	}
+	headMode, err := readNoVerifyFromGitObject(kbRoot, "HEAD:./manifests/pylons.yaml")
+	if err != nil {
+		return "deny", err
+	}
+	if headMode != "allow" || indexMode != "allow" {
+		return "deny", nil
+	}
+	return "allow", nil
+}
+
+func readNoVerifyFromGitObject(kbRoot, spec string) (string, error) {
+	out, err := gitOut(kbRoot, "show", spec)
+	if err != nil {
+		// Absent manifests/pylons.yaml in the ref/index defaults to deny.
+		return "deny", nil
+	}
+	cfg, parseErr := config.ParseBytes(out)
+	if parseErr != nil {
+		return "deny", parseErr
+	}
+	return cfg.NoVerifyMode(), nil
 }
 
 func gatePrePush(kbRoot string) int {
