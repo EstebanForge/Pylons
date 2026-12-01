@@ -22,12 +22,13 @@ import (
 // checks. The declared side is the machines: frontmatter; the code
 // side is the marked transition map.
 const (
-	transitionUnparseableID  = "PYLON053" // error: a declaration or map that cannot be fully resolved
-	transitionMismatchID     = "PYLON054" // error: declared and extracted triple sets differ
-	transitionUnknownStateID = "PYLON055" // error: a triple names a state outside the declared set
-	transitionUnreachableID  = "PYLON056" // error: a state unreachable from initial
-	transitionDeadID         = "PYLON057" // error: a non-terminal state with no outgoing transitions
-	transitionDuplicateID    = "PYLON058" // error: the same (from, event) declared twice
+	transitionUnparseableID      = "PYLON053" // error: a declaration or map that cannot be fully resolved
+	transitionMismatchID         = "PYLON054" // error: declared and extracted triple sets differ
+	transitionUnknownStateID     = "PYLON055" // error: a triple names a state outside the declared set
+	transitionUnreachableID      = "PYLON056" // error: a state unreachable from initial
+	transitionDeadID             = "PYLON057" // error: a non-terminal state with no outgoing transitions
+	transitionDuplicateID        = "PYLON058" // error: the same (from, event) declared twice
+	transitionTerminalOutgoingID = "PYLON072" // error: a terminal state with outgoing transitions
 )
 
 // errParityTransport marks not-evaluated conditions on the code side:
@@ -69,10 +70,10 @@ func scanMachineDeclarations(docs []corpusDoc) []report.Finding {
 	return out
 }
 
-// machineDeclaredChecks validates one machine declaration: the
-// mandatory fields, the triple references against the declared state
-// set, duplicates, and the graph (reachability from initial, dead
-// states).
+// machineDeclaredChecks validates one machine declaration: mandatory
+// fields, state-set integrity (duplicates, initial/terminal membership),
+// triple references against the declared state set, duplicates, and the
+// graph (reachability from initial, dead states, terminal outgoing).
 func machineDeclaredChecks(rel string, m *resolve.MachineDecl) []report.Finding {
 	var out []report.Finding
 	unparsable := func(msg string) {
@@ -97,7 +98,33 @@ func machineDeclaredChecks(rel string, m *resolve.MachineDecl) []report.Finding 
 	}
 	stateSet := map[string]bool{}
 	for _, s := range states {
+		if stateSet[s] {
+			unparsable(fmt.Sprintf("duplicate state %s in machine %s", s, m.Machine))
+		}
 		stateSet[s] = true
+	}
+	initialSeen := map[string]bool{}
+	for _, s := range nonEmptyList(m.Initial) {
+		if initialSeen[s] {
+			unparsable(fmt.Sprintf("duplicate initial state %s in machine %s", s, m.Machine))
+		}
+		initialSeen[s] = true
+		if !stateSet[s] {
+			unparsable(fmt.Sprintf("initial state %s is not in machine %s's declared states", s, m.Machine))
+		}
+	}
+	terminalSeen := map[string]bool{}
+	for _, s := range nonEmptyList(m.Terminal) {
+		if terminalSeen[s] {
+			unparsable(fmt.Sprintf("duplicate terminal state %s in machine %s", s, m.Machine))
+		}
+		terminalSeen[s] = true
+		if !stateSet[s] {
+			unparsable(fmt.Sprintf("terminal state %s is not in machine %s's declared states", s, m.Machine))
+		}
+	}
+	if len(out) > 0 {
+		return out
 	}
 	adj := map[string][]string{}
 	outgoing := map[string]bool{}
@@ -149,11 +176,13 @@ func machineDeclaredChecks(rel string, m *resolve.MachineDecl) []report.Finding 
 		if !reachable[s] {
 			out = append(out, errFinding(transitionUnreachableID, rel, 1,
 				fmt.Sprintf("UNREACHABLE_STATE: %s is not initial and cannot be reached in machine %s", s, m.Machine)))
-			continue
-		}
-		if !outgoing[s] && !terminal[s] {
+		} else if !outgoing[s] && !terminal[s] {
 			out = append(out, errFinding(transitionDeadID, rel, 1,
 				fmt.Sprintf("DEAD_STATE: %s has no outgoing transitions and is not terminal in machine %s", s, m.Machine)))
+		}
+		if outgoing[s] && terminal[s] {
+			out = append(out, errFinding(transitionTerminalOutgoingID, rel, 1,
+				fmt.Sprintf("TERMINAL_HAS_OUTGOING: terminal state %s has outgoing transitions in machine %s", s, m.Machine)))
 		}
 	}
 	return out

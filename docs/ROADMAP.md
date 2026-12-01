@@ -160,18 +160,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 
 Agreed 2026-12-01 and deferred. Nothing here is scheduled. These items strengthen Pylons' static verification guarantees and internal engine reliability without breaking its zero-model-call, zero-network, single-binary spine. They complement `strict-contract-proof`, `contract-assumptions`, `ledger-trend-export`, and `object-in-transit` above. Code paths are left out on purpose; read the engine first.
 
-#### fsm-graph-checks
-- **Problem**: `parity` verifies that code in Go, Rust, TypeScript, Python, and PHP matches declared `machines:` states and transitions, and strict frontmatter validates the YAML keys, but nothing verifies that the declared `machines:` state machine graph itself is structurally sound. A machine can declare unreachable states, unintended dead-end sinks, or non-deterministic transitions and pass every gate.
-- **Design**: Add pure Go deterministic graph checks over every `machines:` entry in `domain-entity` documents with the next free rule IDs (`FORCED`):
-  - **Reachability**: Every declared state must be reachable from at least one `initial` state.
-  - **Dead-end / sink states**: Every state with zero outgoing transitions must be declared in `terminal` (unless explicitly marked).
-  - **Determinism**: No `(from, event)` pair may transition to two different `to` states within the same machine.
-  - **Set integrity**: Every `initial`, `terminal`, and transition `from`/`to` state must exist in `states`.
-- **Tests**: Fail first on an unreachable state, a non-terminal sink state, a duplicate `(from, event)` split, and an undeclared state in `transitions`. Pass on a connected, deterministic machine.
-- **False blocks**: Intentionally parked/deprecated states must be removed from `states` or marked `terminal`; document the pattern in `pylons-docs`.
-- **Not in scope**: Multi-actor interleaving or liveness proofs (handled by repo CI via TLA+ / `formal-proof-contracts`).
-- **Needs**: Nothing. `machines:` and `parity` already exist.
-
 #### formal-proof-contracts
 - **Problem**: `verified_by:` and `falsified_by:` currently target code files, symbols, and tests. Teams using formal methods (TLA+ for concurrency/protocols, Lean for arithmetic/invariants) cannot bind a `machines:` lifecycle or `contract.stable` surface to a formal spec or theorem, nor generate a starting TLA+ model from an existing `machines:` declaration.
 - **Design, resolvers**: Add `tla` and `lean` as first-class contract kinds (via built-in or `pylon-ext-tla` / `pylon-ext-lean` extension resolvers) that resolve `repo://path/Spec.tla::InvariantName` and `repo://path/Proof.lean::theorem_name` against tracked source files. When a `machines:` entry or `contract.stable` surface points to a `tla` or `lean` target, `pylon` fails `FORCED` if that module, invariant, or theorem is deleted, renamed, or moved.

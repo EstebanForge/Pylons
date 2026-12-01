@@ -119,6 +119,94 @@ func TestMachineCleanDeclarationIsSilent(t *testing.T) {
 	}
 }
 
+func TestMachineSetIntegrityFails(t *testing.T) {
+	cases := []struct {
+		name string
+		want string
+		mut  func(*resolve.MachineDecl)
+	}{
+		{"initial outside states", "initial state ghost is not in machine shipment's declared states", func(m *resolve.MachineDecl) { m.Initial = []string{"pending", "ghost"} }},
+		{"terminal outside states", "terminal state ghost is not in machine shipment's declared states", func(m *resolve.MachineDecl) { m.Terminal = []string{"shipped", "ghost"} }},
+		{"duplicate state", "duplicate state pending in machine shipment", func(m *resolve.MachineDecl) { m.States = append(m.States, "pending") }},
+		{"duplicate initial", "duplicate initial state pending in machine shipment", func(m *resolve.MachineDecl) { m.Initial = []string{"pending", "pending"} }},
+		{"duplicate terminal", "duplicate terminal state shipped in machine shipment", func(m *resolve.MachineDecl) { m.Terminal = []string{"shipped", "shipped"} }},
+	}
+	for _, tc := range cases {
+		docs := []corpusDoc{entityDoc("domain/message.md", []resolve.MachineDecl{machineDeclFixture(tc.mut)})}
+		fs := scanMachineDeclarations(docs)
+		var matched bool
+		for _, f := range fs {
+			if f.RuleID == "PYLON053" && strings.Contains(f.Message, tc.want) {
+				matched = true
+			}
+		}
+		if !matched {
+			t.Fatalf("%s: expected PYLON053 containing %q, got %+v", tc.name, tc.want, fs)
+		}
+	}
+}
+
+func TestMachineNonDeterministicEventSplitFails(t *testing.T) {
+	docs := []corpusDoc{entityDoc("domain/message.md", []resolve.MachineDecl{machineDeclFixture(func(m *resolve.MachineDecl) {
+		m.Transitions = append(m.Transitions, resolve.TransitionDecl{From: "pending", Event: "pick", To: "shipped"})
+	})})}
+	if _, ok := ruleIDs(scanMachineDeclarations(docs))["PYLON058"]; !ok {
+		t.Fatal("a (from, event) pair transitioning to two different target states must yield PYLON058")
+	}
+}
+
+func TestMachineTerminalWithOutgoingTransitionFails(t *testing.T) {
+	t.Run("outgoing to another state", func(t *testing.T) {
+		docs := []corpusDoc{entityDoc("domain/message.md", []resolve.MachineDecl{machineDeclFixture(func(m *resolve.MachineDecl) {
+			m.Transitions = append(m.Transitions, resolve.TransitionDecl{From: "shipped", Event: "reopen", To: "pending"})
+		})})}
+		ids := ruleIDs(scanMachineDeclarations(docs))
+		if _, ok := ids["PYLON072"]; !ok {
+			t.Fatalf("a terminal state with outgoing transitions must yield PYLON072, got %v", ids)
+		}
+		if _, ok := ids["PYLON056"]; ok {
+			t.Fatalf("unexpected PYLON056 in %v", ids)
+		}
+		if _, ok := ids["PYLON057"]; ok {
+			t.Fatalf("unexpected PYLON057 in %v", ids)
+		}
+	})
+
+	t.Run("self-loop on terminal state", func(t *testing.T) {
+		docs := []corpusDoc{entityDoc("domain/message.md", []resolve.MachineDecl{machineDeclFixture(func(m *resolve.MachineDecl) {
+			m.Transitions = append(m.Transitions, resolve.TransitionDecl{From: "shipped", Event: "noop", To: "shipped"})
+		})})}
+		if _, ok := ruleIDs(scanMachineDeclarations(docs))["PYLON072"]; !ok {
+			t.Fatal("a self-loop on a terminal state must yield PYLON072")
+		}
+	})
+
+	t.Run("unreachable terminal with outgoing", func(t *testing.T) {
+		docs := []corpusDoc{entityDoc("domain/message.md", []resolve.MachineDecl{machineDeclFixture(func(m *resolve.MachineDecl) {
+			m.States = append(m.States, "archived")
+			m.Terminal = append(m.Terminal, "archived")
+			m.Transitions = append(m.Transitions, resolve.TransitionDecl{From: "archived", Event: "reopen", To: "pending"})
+		})})}
+		ids := ruleIDs(scanMachineDeclarations(docs))
+		if _, ok := ids["PYLON056"]; !ok {
+			t.Fatalf("unreachable terminal state must yield PYLON056, got %v", ids)
+		}
+		if _, ok := ids["PYLON072"]; !ok {
+			t.Fatalf("unreachable terminal state with outgoing transition must also yield PYLON072, got %v", ids)
+		}
+	})
+
+	t.Run("lint without parity blocks on PYLON072", func(t *testing.T) {
+		kb := machineKB(t, goMachineSource, func(m *resolve.MachineDecl) {
+			m.Transitions = append(m.Transitions, resolve.TransitionDecl{From: "shipped", Event: "reopen", To: "pending"})
+		})
+		fs := Lint(kb, LintOptions{})
+		if !hasRule(fs, "PYLON072") {
+			t.Fatalf("Lint without --parity must yield PYLON072, got %+v", fs)
+		}
+	})
+}
+
 // machineKB builds a ledger with one entity declaring machines and one
 // registered project carrying the Go machine source.
 func machineKB(t *testing.T, source string, mutate func(*resolve.MachineDecl)) string {

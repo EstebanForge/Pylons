@@ -474,5 +474,12 @@
     "severity": "advisory",
     "description": "The doc names a code path or symbol that git history shows existed and the tree no longer has, so the doc documents something the code dropped.",
     "fix_hint": "Repoint the reference at the moved path or symbol, or archive the doc when nothing live matches it."
+  },
+  {
+    "id": "PYLON072",
+    "name": "terminal_state_has_outgoing",
+    "severity": "error",
+    "description": "A declared terminal state has outgoing transitions.",
+    "fix_hint": "Remove outgoing transitions from the terminal state, or remove it from terminal:."
   }
 ]

@@ -317,9 +317,9 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 
 #### Machine parity (`lint --parity`)
 
-- **The pain**: A machine documented in the ledger drifts from the enum and match arms in code, and no test names the drift.
+- **The pain**: A machine documented in the ledger drifts from the enum and match arms in code, or declares a broken state graph, and no test names the drift.
 - **How it works**: The parity pass compares declarations against marked code: domain `states:` against the enum at `states_symbol`, `machines:` transition triples against the marked code map, and route `exposes:` against source mentions. An unbound language, a transport failure, or a missing half stays advisory and never reads as parity.
-- **Guard**: Declaration errors block without the flag (doc-only graph checks). Code mismatches block under it. External `pylon-ext-<name>` plugins serve languages the binary does not ship.
+- **Guard**: Declaration and graph errors block without `--parity` (`PYLON053`, `PYLON055`–`PYLON058`, `PYLON072`: state-set integrity for `initial:`/`terminal:` and triples, duplicate-state detection, reachability, dead non-terminal states, terminal states with outgoing transitions, and duplicate `(from, event)` pairs). Code mismatches block under `--parity`. External `pylon-ext-<name>` plugins serve languages the binary does not ship.
 
 #### Review packets (`pylon review-brief`)
 
