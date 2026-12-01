@@ -112,7 +112,12 @@ func checkPlanEvidenceAndFalsifiers(kbRoot, rel string, pf resolve.PlanFrontMatt
 						_, projRoot, _, baseRef, _ := resolveProjectTarget(kbRoot, targetID, pf.Components, cfg)
 						if projRoot != "" {
 							reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{Ref: baseRef})
-							kind := resolve.KindSymbol
+							// A fragment-less pointer names a file; a ::symbol
+							// pointer names a symbol; formal suffixes override.
+							kind := resolve.KindFile
+							if strings.Contains(ref, "::") {
+								kind = resolve.KindSymbol
+							}
 							if fk, isFormal := formalProofKind(ref); isFormal {
 								kind = fk
 							}
