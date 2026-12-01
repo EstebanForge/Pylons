@@ -12,6 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-01
 
+- Route namespace fallback (`PYLON003`): WP routes register as `register_rest_route($namespace, '/path')`, so the public path never appears as one literal. When the leading namespace segments name a real namespace literal in the project, the route resolver now strips up to two leading segments (and accepts a quoted leaf path) before calling a route unresolved.
 - Contract entry notes (`PYLON001`): contract entries now accept a free-text `note:` key, mirroring `exposes:`; unknown keys inside the closed contract-entry set still fail closed.
 - Engine enforcement evidence (`PYLON077`): a convention with `status: enforced` now also satisfies enforcement with `artifact:` naming an existing catalog rule (for example `artifact: PYLON014`), without needing an `enforced_by: repo://` pointer into project source.
 - Package zone fix (`PYLON013`): the known-package set now covers every `type: package` document corpus-wide (archive excluded), so `depends_on:` may reference maps in `packages-standalone/` and sibling zones.

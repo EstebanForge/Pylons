@@ -57,6 +57,9 @@ func HandleHealth() {}
 // bus.Emit("vault.synced")
 type VaultRecord struct{}
 `
+	if err := os.WriteFile(filepath.Join(proj, "internal/api/health.php"), []byte("<?php\n$this->namespace = 'wicket/v1';\nregister_rest_route( $this->namespace, '/memberships', array(\nregister_rest_route( $ns, '/bundle/(?P<id>\\d+)/update', array(\n$this->namespace = 'wicket-base/v1';\n$routeMap = [ ['search-orgs', 'search_orgs'] ];\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(proj, "internal/api/health.go"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +78,11 @@ type VaultRecord struct{}
 		{KindSymbol, "internal/api/health.go::MissingFunc", false},
 		{KindRoute, "GET /v1/health", true},
 		{KindRoute, "POST /v1/missing", false},
+		{KindRoute, "GET /wicket/v1/memberships", true},
+		{KindRoute, "POST /wicket/v1/bundle/(?P<id>\\d+)/update", true},
+		{KindRoute, "POST /wicket-base/v1/search-orgs", true},
+		{KindRoute, "GET /wicket/v9/memberships", false},
+		{KindRoute, "GET /wicket/v9/nonexistent_endpoint", false},
 		{KindCLI, "sync", true},
 		{KindEvent, "vault.synced", true},
 		{KindSchema, "VaultRecord", true},

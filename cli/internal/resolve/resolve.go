@@ -509,8 +509,33 @@ func resolveRoute(projectRoot, ref string, kind Kind, id string) Verdict {
 	if len(parts) < 2 {
 		return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "expected METHOD /path"}
 	}
-	if match := grepTarget(projectRoot, ref, parts[1]); match != "" {
+	path := parts[1]
+	if match := grepTarget(projectRoot, ref, path); match != "" {
 		return Verdict{Kind: kind, ID: id, Resolved: true, Detail: match}
+	}
+	// WordPress registers routes as register_rest_route($namespace, '/path'):
+	// the public path concatenates namespace and registered path, so the
+	// code carries only the second argument. When the leading namespace
+	// segments name a real namespace literal in the project, strip up to
+	// two leading segments and retry before calling the route unresolved.
+	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	if len(segs) > 2 {
+		ns := segs[0] + "/" + segs[1]
+		if grepTarget(projectRoot, ref, ns) != "" {
+			for i := 1; i <= 2; i++ {
+				candidate := "/" + strings.Join(segs[i:], "/")
+				if match := grepTarget(projectRoot, ref, candidate); match != "" {
+					return Verdict{Kind: kind, ID: id, Resolved: true, Detail: match}
+				}
+			}
+			// Declarative route tables carry the leaf path quoted, without
+			// a leading slash. Accept the last segment only when it appears
+			// quoted inside a project PHP file.
+			quoted := `['"]` + regexp.QuoteMeta(segs[len(segs)-1]) + `['"]`
+			if match := grepTargetRegex(projectRoot, ref, map[string]bool{".php": true}, quoted); match != "" {
+				return Verdict{Kind: kind, ID: id, Resolved: true, Detail: match}
+			}
+		}
 	}
 	return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "route path not found"}
 }
