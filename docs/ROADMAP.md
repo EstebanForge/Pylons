@@ -156,6 +156,58 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 - **Not in scope**: A resident daemon, an MCP enforcement server, intercepting harness internals, executing anything.
 - **Needs**: Nothing. The matcher and the stage stand alone; adapters are thin and can land one harness at a time.
 
+### verification-and-engine-hardening
+
+Agreed 2026-12-01 and deferred. Nothing here is scheduled. These items strengthen Pylons' static verification guarantees and internal engine reliability without breaking its zero-model-call, zero-network, single-binary spine. They complement `strict-contract-proof`, `contract-assumptions`, `ledger-trend-export`, and `object-in-transit` above. Code paths are left out on purpose; read the engine first.
+
+#### fsm-graph-checks
+- **Problem**: `parity` verifies that code in Go, Rust, TypeScript, Python, and PHP matches declared `machines:` states and transitions, and strict frontmatter validates the YAML keys, but nothing verifies that the declared `machines:` state machine graph itself is structurally sound. A machine can declare unreachable states, unintended dead-end sinks, or non-deterministic transitions and pass every gate.
+- **Design**: Add pure Go deterministic graph checks over every `machines:` entry in `domain-entity` documents with the next free rule IDs (`FORCED`):
+  - **Reachability**: Every declared state must be reachable from at least one `initial` state.
+  - **Dead-end / sink states**: Every state with zero outgoing transitions must be declared in `terminal` (unless explicitly marked).
+  - **Determinism**: No `(from, event)` pair may transition to two different `to` states within the same machine.
+  - **Set integrity**: Every `initial`, `terminal`, and transition `from`/`to` state must exist in `states`.
+- **Tests**: Fail first on an unreachable state, a non-terminal sink state, a duplicate `(from, event)` split, and an undeclared state in `transitions`. Pass on a connected, deterministic machine.
+- **False blocks**: Intentionally parked/deprecated states must be removed from `states` or marked `terminal`; document the pattern in `pylons-docs`.
+- **Not in scope**: Multi-actor interleaving or liveness proofs (handled by repo CI via TLA+ / `formal-proof-contracts`).
+- **Needs**: Nothing. `machines:` and `parity` already exist.
+
+#### formal-proof-contracts
+- **Problem**: `verified_by:` and `falsified_by:` currently target code files, symbols, and tests. Teams using formal methods (TLA+ for concurrency/protocols, Lean for arithmetic/invariants) cannot bind a `machines:` lifecycle or `contract.stable` surface to a formal spec or theorem, nor generate a starting TLA+ model from an existing `machines:` declaration.
+- **Design, resolvers**: Add `tla` and `lean` as first-class contract kinds (via built-in or `pylon-ext-tla` / `pylon-ext-lean` extension resolvers) that resolve `repo://path/Spec.tla::InvariantName` and `repo://path/Proof.lean::theorem_name` against tracked source files. When a `machines:` entry or `contract.stable` surface points to a `tla` or `lean` target, `pylon` fails `FORCED` if that module, invariant, or theorem is deleted, renamed, or moved.
+- **Design, export**: Add `pylon machine export <entity> --format tla` (read-only stdout or `--out`) to deterministically emit a TLA+ skeleton (`VARIABLES state`, `Init`, `Next`, `TypeOK` invariant) from any `machines:` declaration, giving every supported language (`go`, `rust`, `typescript`, `python`, `php`) a zero-boilerplate starting spec for TLC in repo CI.
+- **Tests**: Fail first when a `tla` or `lean` `verified_by:` target is renamed or deleted; pass when present. Table-test `machine export --format tla` for byte-stable output across repeated runs.
+- **Not in scope**: Running TLC, `elan`/`lake`, or any formal prover inside `pylon`. Repo CI runs the proofs; `pylon` verifies that the proof pointers and declared machines match the codebase.
+- **Needs**: Nothing; pairs with `strict-contract-proof` and `contract-assumptions`.
+
+#### proof-coverage-ratchet
+- **Problem**: `ratchet.json` tracks advisory debt counts, but teams have no deterministic metric for what share of `contract.stable` surfaces and `machines:` lifecycles actually carry resolving `verified_by:`/`falsified_by:` (or formal `tla`/`lean`) pointers.
+- **Design**: Compute deterministic proof-coverage ratios (`proven_contracts / total_stable_contracts`, `proven_machines / total_machines`, and `formal_proofs / total_contracts`) in `pylon review ratchet` (and include them in `ledger-trend-export` when it ships). Add an optional `min_proof_coverage` threshold (or ratchet-no-regression flag) in `manifests/pylons.yaml` that fails `FORCED` when coverage drops below the configured floor.
+- **Tests**: Fail first when a new `contract.stable` entry or `machines:` lifecycle lands without a proof pointer while the coverage floor is active; pass when coverage meets or exceeds the floor. Verify byte-stable JSON output.
+- **Not in scope**: Measuring code line/branch test coverage (repo CI owns test coverage).
+- **Needs**: Nothing; integrates with `strict-contract-proof` and `ledger-trend-export`.
+
+#### deterministic-simulation-tests
+- **Problem**: `pylon` has time-dependent rules (such as the 30-day quirk guard window in `PYLON028` and staleness windows) and multi-step git/filesystem state transitions (`gate pre-commit`, `gate pre-push`, `self-update`, `reflect`) currently covered only by static, hand-written fixtures.
+- **Design**: Inject a `Clock` interface (`Now() time.Time`) across `cli/internal/rules/` and `cli/internal/resolve/` instead of calling `time.Now()` directly. Add a seeded simulation test harness in `cli/` driven by a deterministic PRNG (`PYLON_SIM_SEED`) that generates synthetic git-history timelines, file-rename storms, partial-staging states, and quirk-aging sequences, asserting invariants and exact replayability from any failing seed.
+- **Tests**: Verify that replaying the same `PYLON_SIM_SEED` produces identical findings and exit codes, and that clock-advancing simulations trigger `PYLON028` at exact day boundaries.
+- **Not in scope**: Simulating target application runtimes or network I/O.
+- **Needs**: Nothing.
+
+#### fail-closed-io-and-extensions
+- **Problem**: A silent fallback (treating a failed git index read, unreadable file, malformed config, or missing/timed-out extension as "zero findings") hides broken enforcement behind an exit 0 pass.
+- **Design**: Audit all read paths in `cli/internal/config/`, `cli/internal/resolve/`, and `cli/internal/rules/` to enforce a strict fail-closed contract: any I/O error, git object read failure, truncated extension stdout (`maxExtStdoutBytes`), or missing configured extension must surface as a typed error or `FORCED` finding (exit 1 or 2), never an empty result set.
+- **Tests**: Table tests injecting unreadable files, corrupt git index states, truncated extension JSON, and missing `pylon-ext-*` binaries; assert non-zero exit and explicit diagnostic output.
+- **Not in scope**: Changing exit code contracts (`0` clean/advisory, `1` FORCED, `2` usage/setup error, `3` no ledger root, `4` self-update drift).
+- **Needs**: Complements `object-in-transit` under `enforcement-hardening`.
+
+#### unified-check-pipeline
+- **Problem**: `pylon lint`, `pylon gate pre-commit`, `pylon gate pre-push`, and `pylon review` share rule catalogs, but input validation, scope resolution, and runner wiring can still diverge across subcommands, letting a bug or bypass affect one gate while passing another.
+- **Design**: Consolidate `lint`, `gate pre-commit`, `gate pre-push`, and `review` onto one shared evaluation pipeline in `cli/internal/rules/` that takes a single resolved target scope (staged index, commit range, working tree, or full corpus) and runs identical config loading, strict frontmatter parsing, rule evaluation, and baseline filtering.
+- **Tests**: Parity tests asserting that running `lint` and `gate` over the exact same resolved file set produces identical finding IDs, grades, and exit codes.
+- **Not in scope**: Changing per-command CLI flags or output formats (`human`, `json`, `sarif`).
+- **Needs**: Coordinates with `object-in-transit` for index vs working-tree preconditions.
+
 ## Explicitly Not Adopted
 
 - **Hosted context runtime.** The agent harness owns sessions. No external portal dependency.
@@ -164,5 +216,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 - **Auto-commit.** Every capture produces a candidate patch. A human or an approved agent skill commits it. The engine never writes to `main` directly.
 - **Multi-agent dispatcher daemon.** No heavy background daemon or multi-process hook router. Local operation requires only lightweight detached fetch operations.
 - **Rule-engine execution.** `pylon` does not run `ast-grep`, `conftest`, or other rule engines, and does not execute rule files from a repository. The ledger proves that a rule file exists. The CI of the code repository runs it.
+- **Formal-prover or runtime-simulator execution.** `pylon` does not embed or invoke TLC, Lean (`lake`), or target-app simulation runners. It verifies `machines:` graph soundness, exports spec skeletons, and proves `tla`/`lean` proof pointers exist; repo CI executes the proofs.
 
 Directions, not commitments. Scope and order shift with the platform.
