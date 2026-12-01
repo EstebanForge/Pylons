@@ -74,6 +74,16 @@ func checkPlanEvidenceAndFalsifiers(kbRoot, rel string, pf resolve.PlanFrontMatt
 		out = append(out, errFinding("PYLON016", rel, 1, "accepted plan must cite at least one ticket: entry"))
 	}
 
+	// Validate assumptions: grammar across all contract entries regardless of status.
+	for _, entry := range pf.Contract.Stable {
+		out = append(out, checkContractAssumptionsGrammar(rel, entry)...)
+	}
+	for _, raw := range append(append([]any{}, pf.Contract.Editing...), pf.Contract.Unstable...) {
+		if m, ok := raw.(map[string]any); ok {
+			out = append(out, checkContractAssumptionsGrammar(rel, m)...)
+		}
+	}
+
 	if pf.Status == "accepted" || pf.Status == "in-progress" {
 		for _, entry := range pf.Contract.Stable {
 			wrongIf, _ := entry["wrong_if"].(string)
@@ -84,6 +94,10 @@ func checkPlanEvidenceAndFalsifiers(kbRoot, rel string, pf resolve.PlanFrontMatt
 			if provableContractKind(entry) && !hasProofPointer(entry) {
 				id, _ := entry["id"].(string)
 				out = append(out, advFinding("PYLON040", rel, "contract.stable entry "+id+" carries no verified_by: or falsified_by: proof pointer"))
+			}
+			if items, ok := parseAssumptionsList(entry["assumptions"]); ok && len(items) > 0 && !hasProofPointer(entry) {
+				id, _ := entry["id"].(string)
+				out = append(out, advFinding("PYLON081", rel, "contract.stable entry "+id+" declares assumptions: without a verified_by: or falsified_by: proof pointer"))
 			}
 			if opts.HasCode {
 				for _, field := range []string{"verified_by", "falsified_by"} {
@@ -175,6 +189,66 @@ func hasProofPointer(entry map[string]any) bool {
 		}
 	}
 	return false
+}
+
+func checkContractAssumptionsGrammar(rel string, entry map[string]any) []report.Finding {
+	raw, exists := entry["assumptions"]
+	if !exists || raw == nil {
+		return nil
+	}
+	id, _ := entry["id"].(string)
+	items, ok := parseAssumptionsList(raw)
+	if !ok {
+		return []report.Finding{errFinding("PYLON080", rel, 1, "contract "+id+" assumptions: must be a list of non-empty ref or prose strings")}
+	}
+	var out []report.Finding
+	for _, item := range items {
+		if !validAssumptionItem(item) {
+			out = append(out, errFinding("PYLON080", rel, 1, fmt.Sprintf("contract %s assumptions: entry %q must be a valid repo://, path::symbol, pylon:// ref or non-empty prose", id, item)))
+		}
+	}
+	return out
+}
+
+func parseAssumptionsList(raw any) ([]string, bool) {
+	if raw == nil {
+		return nil, false
+	}
+	seq, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(seq))
+	for _, item := range seq {
+		s, ok := item.(string)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func validAssumptionItem(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return false
+	}
+	if strings.HasPrefix(trimmed, "repo://") || strings.HasPrefix(trimmed, "pylon://") {
+		refPart, sym, hasSym := strings.Cut(trimmed, "::")
+		if hasSym && strings.TrimSpace(sym) == "" {
+			return false
+		}
+		_, ok := resolve.ParseURI(refPart)
+		return ok
+	}
+	if strings.Contains(trimmed, "::") && !strings.ContainsAny(trimmed, " \t") {
+		filePart, symPart, _ := strings.Cut(trimmed, "::")
+		if strings.ContainsAny(filePart, "/.") {
+			return strings.TrimSpace(filePart) != "" && strings.TrimSpace(symPart) != ""
+		}
+	}
+	return true
 }
 
 func checkPackageExtended(kbRoot, rel string, pkg resolve.PackageFrontMatter, cfg config.Config, opts LintOptions) []report.Finding {

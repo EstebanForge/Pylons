@@ -52,6 +52,7 @@ Usage:
   pylon review staleness [--package <pkg>] [--fix] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review ratchet   [--update] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review rework    [--window <period>] [--package <pkg>] [--json] [--pylons <path>]
+  pylon review trends    [--window <period>] [--package <pkg>] [--format=human|json] [--json] [--pylons <path>]
   pylon review merge-danger --body <file|-> [--base <ref>] [--require-rollback-note] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review release-surface --pinned-releases <dir> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review gate-surface [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
@@ -656,7 +657,7 @@ func run(args []string) int {
 
 	case "review":
 		if len(rest) == 0 {
-			fmt.Fprintln(os.Stderr, "pylon: review requires subcommand: plan | postmortem | staleness | ratchet | rework | merge-danger | release-surface | gate-surface | history | annotations | retro")
+			fmt.Fprintln(os.Stderr, "pylon: review requires subcommand: plan | postmortem | staleness | ratchet | rework | trends | merge-danger | release-surface | gate-surface | history | annotations | retro")
 			return 2
 		}
 		switch rest[0] {
@@ -691,6 +692,8 @@ func run(args []string) int {
 			return renderFindings(findings, format, ci)
 		case "rework":
 			return cmdReworkRate(kbRoot, pkgArg, reworkWindow, format)
+		case "trends":
+			return cmdReviewTrends(kbRoot, pkgArg, reworkWindow, format)
 		case "merge-danger":
 			return cmdMergeDanger(kbRoot, mergeBody, diffBase, requireRollbackNote, format, ci)
 		case "release-surface":
@@ -1099,6 +1102,39 @@ func cmdReworkRate(kbRoot, pkgFilter, window string, format report.Format) int {
 			r.Project, r.ReworkFix, r.Fix, r.ReworkRefactor, r.Refactor, r.HotPaths, r.Window)
 	}
 	fmt.Printf("rework-rate: %d projects, report-only\n", len(reports))
+	return 0
+}
+
+func cmdReviewTrends(kbRoot, pkgFilter, window string, format report.Format) int {
+	if format == report.FormatSARIF {
+		fmt.Fprintln(os.Stderr, "pylon: format sarif is not supported for trends")
+		return 2
+	}
+	if err := rules.ValidateWindow(window); err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: trends: %v\n", err)
+		return 2
+	}
+	rep, err := rules.ReviewTrends(kbRoot, pkgFilter, window)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: trends: %v\n", err)
+		return 2
+	}
+	if format == report.FormatJSON {
+		_ = json.NewEncoder(os.Stdout).Encode(rep)
+		return 0
+	}
+	for _, c := range rep.Commits {
+		shortSHA := c.Commit
+		if len(shortSHA) > 7 {
+			shortSHA = shortSHA[:7]
+		}
+		fmt.Printf("%s forced=%d advisory=%d delta=%+d %s\n", shortSHA, c.Forced, c.Advisory, c.RatchetDelta, c.Subject)
+	}
+	for _, r := range rep.Rework {
+		fmt.Printf("rework %s: fix=%d/%d refactor=%d/%d\n", r.Project, r.ReworkFix, r.Fix, r.ReworkRefactor, r.Refactor)
+	}
+	fmt.Printf("trends: %d commits, utility scored=%d citations=%d injections=%d (window %s)\n",
+		len(rep.Commits), rep.Utility.ScoredDocs, rep.Utility.TotalCitations, rep.Utility.TotalInjections, rep.Window)
 	return 0
 }
 

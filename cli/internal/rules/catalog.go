@@ -95,6 +95,9 @@ var Catalog = map[string]RuleSpec{
 	"PYLON077": {ID: "PYLON077", Name: "convention_enforced_by", Severity: "error", Description: "An enforced convention lacks a resolving enforced_by: repo:// pointer.", FixHint: "Add repo:// URIs to enforced_by: that resolve to existing files in tracked projects."},
 	"PYLON078": {ID: "PYLON078", Name: "quirk_guard_pointer", Severity: "error", Description: "Quirk guard: test, lint-rule, or convention lacks a resolving guardrail or convention pointer after 30 days.", FixHint: "Set guardrail: or verified_by: to a resolving file or symbol, or link a pylon://conventions/ target for guard: convention."},
 	"PYLON079": {ID: "PYLON079", Name: "proof_coverage_below_floor", Severity: "error", Description: "Proof coverage across stable contracts and machines dropped below min_proof_coverage.", FixHint: "Add resolving verified_by: or falsified_by: pointers to contract.stable entries and machines:."},
+	"PYLON080": {ID: "PYLON080", Name: "contract_assumptions_grammar", Severity: "error", Description: "Contract assumptions: entry must be a list of non-empty ref or prose strings.", FixHint: "Set assumptions: to a list of non-empty repo://, path::symbol, pylon://, or prose strings."},
+	"PYLON081": {ID: "PYLON081", Name: "contract_assumptions_no_proof", Severity: "advisory", Description: "Contract entry declares assumptions: without a verified_by: or falsified_by: proof pointer.", FixHint: "Add verified_by: or falsified_by: to the contract entry, or remove assumptions:."},
+	"PYLON082": {ID: "PYLON082", Name: "contract_assumption_stale", Severity: "advisory", Description: "Contract assumption reference points to a removed or moved target.", FixHint: "Re-prove the claim or re-point the assumption."},
 }
 
 // AllRules returns the sorted rule catalog.

@@ -345,11 +345,11 @@ func scanReferenceStaleness(kbRoot string, rawDocs []corpusDoc, cfg config.Confi
 			continue
 		}
 		_, dead, _, names := s.Classify(d.content)
-		if dead == 0 {
-			continue
+		if dead > 0 {
+			out = append(out, advFinding("PYLON071", d.rel,
+				fmt.Sprintf("%d stale reference(s): %s", dead, strings.Join(names, "; "))))
 		}
-		out = append(out, advFinding("PYLON071", d.rel,
-			fmt.Sprintf("%d stale reference(s): %s", dead, strings.Join(names, "; "))))
+		out = append(out, scanPlanAssumptionStaleness(kbRoot, d.rel, d.content, s)...)
 	}
 	return out
 }
@@ -423,12 +423,72 @@ func ReviewReferenceStaleness(kbRoot string, all bool) []report.Finding {
 			return nil
 		}
 		_, dead, _, names := s.Classify(content)
-		if dead == 0 {
-			return nil
+		if dead > 0 {
+			out = append(out, advFinding("PYLON071", rel,
+				fmt.Sprintf("%d stale reference(s): %s", dead, strings.Join(names, "; "))))
 		}
-		out = append(out, advFinding("PYLON071", rel,
-			fmt.Sprintf("%d stale reference(s): %s", dead, strings.Join(names, "; "))))
+		out = append(out, scanPlanAssumptionStaleness(kbRoot, rel, content, s)...)
 		return nil
 	})
+	if cfg.StrictProofs {
+		promoteStrictProofFindings(out)
+	}
+	return out
+}
+
+func scanPlanAssumptionStaleness(kbRoot, rel, content string, s *RefStaleness) []report.Finding {
+	var pf resolve.PlanFrontMatter
+	if !resolve.ParsePlanFrontMatter(content, &pf) || pf.Type != "plan" {
+		return nil
+	}
+	var entries []map[string]any
+	entries = append(entries, pf.Contract.Stable...)
+	for _, raw := range append(append([]any{}, pf.Contract.Editing...), pf.Contract.Unstable...) {
+		if m, ok := raw.(map[string]any); ok {
+			entries = append(entries, m)
+		}
+	}
+	var out []report.Finding
+	for _, entry := range entries {
+		items, ok := parseAssumptionsList(entry["assumptions"])
+		if !ok || len(items) == 0 {
+			continue
+		}
+		contractID, _ := entry["id"].(string)
+		if contractID == "" {
+			contractID = "(unnamed)"
+		}
+		for _, raw := range items {
+			a := strings.TrimSpace(raw)
+			if a == "" {
+				continue
+			}
+			var v refVerdict
+			switch {
+			case strings.HasPrefix(a, "repo://"):
+				refPart, sym, _ := strings.Cut(a, "::")
+				v = s.classifyOne(refPart, sym)
+			case strings.HasPrefix(a, "pylon://"):
+				refPart, _, _ := strings.Cut(a, "::")
+				if u, ok := resolve.ParseURI(refPart); ok && u.Path != "" {
+					v = s.pathVerdict(kbRoot, u.Path, "")
+				}
+			case strings.Contains(a, "::") && !strings.ContainsAny(a, " \t"):
+				filePart, _, _ := strings.Cut(a, "::")
+				if strings.ContainsAny(filePart, "/.") {
+					_, projRoot, _, baseRef, _ := resolveProjectTarget(kbRoot, contractID, pf.Components, s.cfg)
+					if projRoot != "" {
+						v = s.pathVerdict(projRoot, filePart, baseRef)
+					}
+				}
+			default:
+				continue
+			}
+			if v.grade == refDead {
+				out = append(out, advFinding("PYLON082", rel,
+					fmt.Sprintf("contract %s assumption %s is stale (%s); re-prove the claim or re-point the assumption", contractID, a, v.reason)))
+			}
+		}
+	}
 	return out
 }

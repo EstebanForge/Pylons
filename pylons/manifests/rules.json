@@ -530,5 +530,26 @@
     "severity": "error",
     "description": "Proof coverage across stable contracts and machines dropped below min_proof_coverage.",
     "fix_hint": "Add resolving verified_by: or falsified_by: pointers to contract.stable entries and machines:."
+  },
+  {
+    "id": "PYLON080",
+    "name": "contract_assumptions_grammar",
+    "severity": "error",
+    "description": "Contract assumptions: entry must be a list of non-empty ref or prose strings.",
+    "fix_hint": "Set assumptions: to a list of non-empty repo://, path::symbol, pylon://, or prose strings."
+  },
+  {
+    "id": "PYLON081",
+    "name": "contract_assumptions_no_proof",
+    "severity": "advisory",
+    "description": "Contract entry declares assumptions: without a verified_by: or falsified_by: proof pointer.",
+    "fix_hint": "Add verified_by: or falsified_by: to the contract entry, or remove assumptions:."
+  },
+  {
+    "id": "PYLON082",
+    "name": "contract_assumption_stale",
+    "severity": "advisory",
+    "description": "Contract assumption reference points to a removed or moved target.",
+    "fix_hint": "Re-prove the claim or re-point the assumption."
   }
 ]

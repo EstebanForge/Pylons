@@ -220,7 +220,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 func promoteStrictProofFindings(findings []report.Finding) {
 	for i := range findings {
 		switch findings[i].RuleID {
-		case "PYLON040", "PYLON045", "PYLON046":
+		case "PYLON040", "PYLON045", "PYLON046", "PYLON082":
 			findings[i].Grade = report.GradeForced
 			findings[i].Severity = "error"
 		}

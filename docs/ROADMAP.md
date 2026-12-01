@@ -24,29 +24,6 @@ Agreed 2026-11-23 and deferred. Nothing here is scheduled. Every gate runs on on
 - **Not in scope**: A global `core.hooksPath` or `init.templateDir` dispatcher. It takes over hooks that belong to other tools.
 - **Needs**: The server boundary gives the CI path its workflow.
 
-### guardrails-proof-and-recovery
-
-Agreed 2026-11-26 and deferred. Nothing here is scheduled. These items extend static guardrails, contract proof strictness, audit observability, and rollback recovery inside Pylons' deterministic offline boundary (complements `enforcement-hardening` above, which already covers `server-boundary`, `no-verify-guard`, `bypass-marker`, `history-aware-rules`, `enforced-by-pointer`, and `code-repo-gate`). Code paths are left out on purpose; read the engine first.
-
-#### contract-assumptions
-- **Problem**: A stable contract carries `verified_by:` or `falsified_by:`, but the proof stands on unstated ground. A test proves the promise only while the dependency pin, the config, and the touched code stay still. When that ground moves, the proof dies without a trace, and PYLON040 never asks again because the pointer still resolves.
-- **Design, key**: Add `assumptions:` to contract entries in plans, beside `verified_by:` and `falsified_by:`. Each entry is a ref the engine resolves (`repo://`, `path::symbol`, `pylon://`) or a non-empty prose string for ground that has no address: a dependency pin, a locale, a feature flag. Register the key in `manifests/vocabulary.json` for the plan type and add an example to the plan template, or the unknown-key rule fires.
-- **Design, rules**: Two new rules with the next free IDs. A grammar rule, `FORCED`: every entry is a resolvable ref or a non-empty prose string; anything else fails closed as a frontmatter finding. A provenance rule, `ADVISORY`: `assumptions:` on a contract entry with no proof pointer means the assumptions describe a proof that does not exist.
-- **Design, staleness**: The reference pass grades assumption refs like every other ref: `verified`, `dead` (git history proves it existed and the tree no longer has it), or `unknown`. A ref that grades `dead` on an assumption emits a third rule, `ADVISORY`, naming the contract, the assumption, and the fix: re-prove the claim or re-point the assumption. The rule rides the existing surfaces: gate lint on changed documents, `review staleness` on the staged set, `--all` on the corpus. Under `strict_proofs` (strict-contract-proof), the dead-assumption rule joins the promotion set to `FORCED`.
-- **Choice**: Prose entries are allowed although nothing can grade them. Refusing them pushes assumptions into the body text, where no pass reads them and nothing notices when the ground moves. Recorded and ungraded beats unrecorded. Refs exist for every assumption that has an address.
-- **Tests**: Fail first on an empty string entry and on an entry that is neither ref nor prose. Advisory on `assumptions:` beside a contract with no pointer. The staleness pass grades a moved assumption target `dead` and emits the advisory; a `verified` target stays silent; prose entries never enter grading; shallow clones never grade dead. `manifest rules` regeneration stays byte-stable after the catalog change.
-- **False blocks**: A rename grades the old path `dead` until the contract names the new path. That is the trigger working: the reviewer re-points the assumption or re-proves the claim. The rule shares one grade path with the reference pass, so it adds no new false-positive class.
-- **Known limits**: The engine proves a ref exists, never that its meaning still matches. `config/flags.yaml` alive does not prove the flag kept its behavior; the reviewer owns that judgment. Prose assumptions are claims the engine records and cannot check.
-- **Not in scope**: Running the proof (the QA suite owns it), parsing prose into machine checks, environment tracking, and any stored verification state. A changed assumption is computed at check time, never written back.
-- **Needs**: Nothing. The ref parser, the reference pass, and the rule catalog exist.
-
-#### ledger-trend-export
-- **Problem**: `pylon review ratchet` checks current advisory counts against a snapshot, and `pylon review utility` reads local `.git/` injection telemetry, but teams have no deterministic way to inspect rule hit rates, ratchet burn-down, or rework trends across commits or CI runs.
-- **Design**: Add `pylon review trends [--window <period>] [--package <pkg>] [--format human|json]`. Walk git commits in the requested window by commit timestamp, compute per-rule finding counts, ratchet deltas, and `rework` ratios, and include `utility` citation/injection counts when present. Emit deterministic `human` and `json` output with no daemon or external store.
-- **Tests**: Table tests over a fixture git repo with multiple commits showing advisory burn-down, rising rule counts, and byte-stable JSON output across repeated runs.
-- **Not in scope**: Runtime application logs, traces, metrics, live alerting, or hosted dashboards.
-- **Needs**: Nothing.
-
 ### runtime-enforcement-and-recall
 
 Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend the ledger past the git gate into the moment a session acts: command-time enforcement for quirk rules and staleness judged by references instead of dates. They complement `enforcement-hardening` and `guardrails-proof-and-recovery` above. Code paths are left out on purpose; read the engine first.

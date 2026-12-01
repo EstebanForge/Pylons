@@ -48,6 +48,17 @@ func TestCLISelfUpdateRollback(t *testing.T) {
 	}
 }
 
+func TestCLIReviewTrends(t *testing.T) {
+	kb := t.TempDir()
+	writeTestFile(t, filepath.Join(kb, "manifests", "pylons.yaml"), "version: 1\n")
+	if code := run([]string{"review", "trends", "--format=sarif", "--pylons", kb}); code != 2 {
+		t.Fatalf("expected exit 2 on sarif format, got %d", code)
+	}
+	if code := run([]string{"review", "trends", "--window", "bad", "--pylons", kb}); code != 2 {
+		t.Fatalf("expected exit 2 on invalid window, got %d", code)
+	}
+}
+
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

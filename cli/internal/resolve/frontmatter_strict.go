@@ -93,7 +93,7 @@ func TemplateKeyRegistry() map[string][]string {
 // key inside one fails closed instead of silently dropping a check.
 var closedMachinesKeys = []string{"machine", "states", "initial", "terminal", "transitions", "states_symbol", "transitions_symbol", "on_unevaluated", "persisted_key", "verified_by"}
 var closedTransitionKeys = []string{"from", "event", "to"}
-var closedContractEntryKeys = []string{"kind", "id", "wrong_if", "verified_by", "falsified_by", "external"}
+var closedContractEntryKeys = []string{"kind", "id", "wrong_if", "verified_by", "falsified_by", "assumptions", "external"}
 var closedScenarioKeys = []string{"given", "when", "expect", "covers"}
 
 // UnionKeys returns every known frontmatter key across all doc types.

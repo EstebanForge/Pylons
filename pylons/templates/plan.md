@@ -18,6 +18,7 @@ slice: false
 scenarios: []
 tags: []
 contract:
+  # stable entries accept: kind, id, wrong_if, verified_by, falsified_by, assumptions, external
   stable: []
   unstable: []
   editing: []

@@ -213,7 +213,7 @@ An agent with the wrong context ships the wrong thing fast. These features feed 
 
 - **What**: An opt-in plan flavor where one capability is the whole task, with declared scenarios as its acceptance criteria.
 - **The pain**: A task that spans layers drifts: the route ships, the test never does, and the plan says done. Scope creep wins by default.
-- **How it works**: A slice plan declares a behavior contract and a test surface (`PYLON045`), plus `given`/`when`/`expect` scenarios whose `covers:` names the contract ids they prove (`PYLON046`). The rules gate only accepted and in-progress plans; a scenario without all three parts proves nothing. Scenarios run in the mapped repo's QA suite; the engine only checks the declared coverage.
+- **How it works**: A slice plan declares a behavior contract and a test surface (`PYLON045`), plus `given`/`when`/`expect` scenarios whose `covers:` names the contract ids they prove (`PYLON046`). Contract entries also accept `assumptions:` lists of `repo://`, `path::symbol`, `pylon://`, or prose strings (`PYLON080` grammar, `PYLON081` missing proof pointer, `PYLON082` stale assumption ref, promoted under `strict_proofs`). The rules gate only accepted and in-progress plans; a scenario without all three parts proves nothing. Scenarios run in the mapped repo's QA suite; the engine only checks the declared coverage.
 - **For agents**: `pylon context --slice <plan>` loads the slice and nothing else: its contracts with resolution state, linked quirks, and linked domain terms. Import edges surface as `PYLON043`: one advisory per undeclared target per package, where `depends_on:` names any package that owns the imported alias and sibling components stay internal. `pylon check` names every artifact that must move with the touched surface (`PYLON044`), matching glob contracts too and anchoring the finding to a real document.
 - **Guard**: All slice rules are advisory. The ratchet budget excludes `PYLON043` because its count moves with sibling repos; everything else feeds `pylon review ratchet`.
 - **Fail loud**: A plan document whose plan frontmatter cannot parse fires a FORCED `PYLON001` instead of silently losing its collisions and ripple.
@@ -287,7 +287,7 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 
 - **What**: A per-project count of `fix:` and `refactor:` commits that touch paths a `feat:` commit changed.
 - **The pain**: A hotspot repaired 5 times reads as 5 fixes in the log. Each one looks like progress; the map never moves.
-- **How it works**: `pylon review rework` builds hot paths from feat commits in the window, orders commits newest first, and counts later fix and refactor commits that touch them. Hub files (lockfiles, changelogs) never count as hot. Report-only; exit 0.
+- **How it works**: `pylon review rework` builds hot paths from feat commits in the window, orders commits newest first, and counts later fix and refactor commits that touch them. Hub files (lockfiles, changelogs) never count as hot. Report-only; exit 0. `pylon review trends` extends this across ledger commits in the window with per-rule counts, ratchet deltas, and utility citation/injection totals (see [USAGE.md](USAGE.md)).
 - **Guard**: None. The number informs retro and planning; nothing gates on it.
 
 #### Corpus health (`pylon lint`)

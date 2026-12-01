@@ -12,6 +12,9 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-01
 
+- Contract assumptions (`PYLON080`, `PYLON081`, `PYLON082`): plan contract entries now accept `assumptions:` lists of `repo://`, `path::symbol`, `pylon://`, or non-empty prose strings (`PYLON080` `FORCED` grammar, `PYLON081` `ADVISORY` when `assumptions:` has no `verified_by:`/`falsified_by:` proof pointer, `PYLON082` `ADVISORY` on dead assumption refs in `lint --changed` and `review staleness`, promoted to `FORCED` under `strict_proofs`).
+- Ledger trend export (`pylon review trends`): walks git commits in `--window` by commit timestamp (`--package`, `--format human|json`) to emit deterministic per-rule finding counts, ratchet deltas, rework ratios, and utility citation/injection totals.
+
 - Self-update rollback (`pylon self-update --rollback [--dry-run]`): `self-update` now writes a SHA-256 `backup.json` manifest (including the previous binary and newly added file list) under `_pylons-backup/`, and `--rollback` verifies hashes, restores backed-up files and the previous binary, deletes files added by the update, and fails closed (exit 2) when no valid backup exists.
 - Merge-danger rollback note: `pylon review merge-danger` now supports `--require-rollback-note` (and `require_rollback_note: true` in `manifests/pylons.yaml`) to require a non-empty `Rollback:` or `Recovery:` line at a line start for `one-way` doors (`PYLON047`).
 
