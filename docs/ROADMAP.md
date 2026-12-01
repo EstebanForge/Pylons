@@ -27,16 +27,6 @@ Agreed 2026-11-23 and deferred. Nothing here is scheduled. Every gate runs on on
 - **Known limits**: GitHub.com has no receive hook. Rulesets have no commit-message rule.
 - **Needs**: Nothing. Build it first.
 
-#### object-in-transit
-- **Problem**: The commit gate takes its file list from the index but reads the bodies from the working tree. A partially staged document is checked in one form and committed in another. The package manifest is rebuilt from the documents on disk and then staged, so an uncommitted or an untracked document leaks into the commit. The push gate ignores the ref lines that git sends and lints the working tree, not the commits that ship.
-- **Design, commit**: The gate reads three inputs from disk: staged Markdown bodies, `manifests/pylons.yaml`, and the `packages/` tree when the gate generates that manifest. Add one precondition before the manifest step: refuse while any of them differs from the index or is not in the index. Emit one `FORCED` finding that lists the files and the fix: stage them or stash them. Keep one shared check. Add no check at each read site.
-- **Choice**: Reading blobs from the index was rejected. It needs four read paths that must stay in sync and an index reader for the whole `packages/` tree. It also hides the two slips that agents make: a newer edit left unstaged behind an older staged blob, and a new document that was never staged. The precondition catches both, and agents already stage all they touch.
-- **Design, push**: Read the ref lines from standard input. Treat empty input as no refs. Skip delete pushes. Refuse when the pushed tree is not the tree of `HEAD`, or when the tracked tree has changes.
-- **Tests**: Fail first on a partially staged document and on an untracked package document; pass after staging. Fail first on a push whose tree is not the linted tree.
-- **False blocks**: A person who stages part of one document must stage all of it or stash the rest. A push of a branch that is not checked out is refused; push it from its own worktree. A push from a tree with work in progress is refused; commit it or stash it first.
-- **Not in scope**: Exporting the pushed tree with `git archive`. Relative project paths break in the export.
-- **Needs**: Nothing.
-
 #### bypass-corpus
 - **Problem**: No test drives a real commit or a push through the shipped hooks. Each hole is invisible until someone hits it.
 - **Design**: One end-to-end test. Build the binary into a temp dir, init a repository and a bare remote, run `pylon install`, then drive real `git commit` and `git push` commands through the shims. A table maps each step to its result: normal commit, `--no-verify`, plumbing commit (`commit-tree` then `update-ref`), partially staged document, untracked package document, pushed tree that is not the linted tree, a commit that sets `no_verify: allow`, `commit -a`, `commit <path>`, rebase, cherry-pick, revert, merge, `git am`, amend.
@@ -187,7 +177,7 @@ Agreed 2026-12-01 and deferred. Nothing here is scheduled. These items strengthe
 - **Design**: Audit all read paths in `cli/internal/config/`, `cli/internal/resolve/`, and `cli/internal/rules/` to enforce a strict fail-closed contract: any I/O error, git object read failure, truncated extension stdout (`maxExtStdoutBytes`), or missing configured extension must surface as a typed error or `FORCED` finding (exit 1 or 2), never an empty result set.
 - **Tests**: Table tests injecting unreadable files, corrupt git index states, truncated extension JSON, and missing `pylon-ext-*` binaries; assert non-zero exit and explicit diagnostic output.
 - **Not in scope**: Changing exit code contracts (`0` clean/advisory, `1` FORCED, `2` usage/setup error, `3` no ledger root, `4` self-update drift).
-- **Needs**: Complements `object-in-transit` under `enforcement-hardening`.
+- **Needs**: Complements the shipped `object-in-transit` gate checks.
 
 #### unified-check-pipeline
 - **Problem**: `pylon lint`, `pylon gate pre-commit`, `pylon gate pre-push`, and `pylon review` share rule catalogs, but input validation, scope resolution, and runner wiring can still diverge across subcommands, letting a bug or bypass affect one gate while passing another.

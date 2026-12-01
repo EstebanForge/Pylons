@@ -12,6 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-01
 
+- Gate hooks now enforce object-in-transit parity (`PYLON073`): `gate pre-commit` blocks `FORCED` before manifest generation when staged Markdown files, `manifests/pylons.yaml`, or (when generated) `packages/` differ from or are absent from the git index, and `gate pre-push` reads git ref lines from stdin, skips delete pushes, and blocks `FORCED` when a pushed ref's tree differs from `HEAD` or when the tracked working tree has uncommitted changes.
 - Machine graph checks close the remaining declaration gaps (`PYLON053`, `PYLON072`): `initial:` and `terminal:` sets must belong to the machine's declared `states:` list, duplicate entries in `states:`, `initial:`, or `terminal:` fail closed as `PYLON053`, and a declared `terminal:` state with outgoing transitions (including self-loops) now fails `FORCED` as `PYLON072` (`terminal_state_has_outgoing`), closing the remaining declaration and terminal-state graph checks beside reachability (`PYLON056`), dead states (`PYLON057`), and duplicate `(from, event)` transitions (`PYLON058`; event-less adjacency keys on `(from, to)`).
 
 ## 2026-11-29

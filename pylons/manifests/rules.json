@@ -481,5 +481,12 @@
     "severity": "error",
     "description": "A declared terminal state has outgoing transitions.",
     "fix_hint": "Remove outgoing transitions from the terminal state, or remove it from terminal:."
+  },
+  {
+    "id": "PYLON073",
+    "name": "object_in_transit",
+    "severity": "error",
+    "description": "Working tree or pushed ref does not match the staged index or HEAD that the gate checks.",
+    "fix_hint": "Stage or stash unstaged edits before committing, and commit or stash tracked changes before pushing from the checked-out branch."
   }
 ]

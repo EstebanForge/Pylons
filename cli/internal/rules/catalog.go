@@ -88,6 +88,7 @@ var Catalog = map[string]RuleSpec{
 	"PYLON070": {ID: "PYLON070", Name: "supersession_pair_mismatch", Severity: "advisory", Description: "The supersession pair is one-sided: one doc names its successor or predecessor and the other does not name it back, so the replacement chain loses one direction.", FixHint: "Add the missing supersedes or superseded_by entry so the pair names both directions."},
 	"PYLON071": {ID: "PYLON071", Name: "stale_reference", Severity: "advisory", Description: "The doc names a code path or symbol that git history shows existed and the tree no longer has, so the doc documents something the code dropped.", FixHint: "Repoint the reference at the moved path or symbol, or archive the doc when nothing live matches it."},
 	"PYLON072": {ID: "PYLON072", Name: "terminal_state_has_outgoing", Severity: "error", Description: "A declared terminal state has outgoing transitions.", FixHint: "Remove outgoing transitions from the terminal state, or remove it from terminal:."},
+	"PYLON073": {ID: "PYLON073", Name: "object_in_transit", Severity: "error", Description: "Working tree or pushed ref does not match the staged index or HEAD that the gate checks.", FixHint: "Stage or stash unstaged edits before committing, and commit or stash tracked changes before pushing from the checked-out branch."},
 }
 
 // AllRules returns the sorted rule catalog.

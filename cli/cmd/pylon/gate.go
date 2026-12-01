@@ -5,9 +5,11 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/estebanforge/pylons/cli/internal/config"
@@ -32,6 +34,11 @@ func runGate(kbRoot, stage string) int {
 }
 
 func gatePreCommit(kbRoot string) int {
+	if findings, blocked := checkCommitObjectInTransit(kbRoot); blocked {
+		renderHuman(findings)
+		fmt.Fprintln(os.Stderr, "pylon: unindexed changes in gate inputs; stage or stash them before committing")
+		return 1
+	}
 	// The review loops must skip the same documents lint skips, or an
 	// excluded zone becomes a commit blocker that --update-baseline
 	// can never record (excluded docs generate no lint findings).
@@ -109,6 +116,11 @@ func gatePreCommit(kbRoot string) int {
 }
 
 func gatePrePush(kbRoot string) int {
+	if findings, blocked := checkPushObjectInTransit(kbRoot); blocked {
+		renderHuman(findings)
+		fmt.Fprintln(os.Stderr, "pylon: pushed ref or working tree does not match HEAD; fix before pushing")
+		return 1
+	}
 	fail := false
 	if generatesManifest(kbRoot, "vocabulary") && cmdManifestJSON(filepath.Join(kbRoot, "manifests", "vocabulary.json"), rules.BuildVocabularyManifest(), true) != 0 {
 		fail = true
@@ -218,17 +230,174 @@ func dropExcluded(findings []report.Finding, patterns []string) []report.Finding
 }
 
 func stagedFiles(kbRoot string) []string {
-	out, err := gitOut(kbRoot, "diff", "--cached", "--name-only", "--diff-filter=ACMR")
+	out, err := gitOut(kbRoot, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "--relative")
 	if err != nil && len(out) == 0 {
 		return nil
 	}
-	var files []string
-	for _, line := range strings.Split(string(out), "\n") {
+	return splitNonEmptyLines(string(out))
+}
+
+func splitNonEmptyLines(s string) []string {
+	var lines []string
+	for _, line := range strings.Split(s, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
-			files = append(files, line)
+			lines = append(lines, line)
 		}
 	}
-	return files
+	return lines
+}
+
+func isGitWorkTree(kbRoot string) bool {
+	out, err := gitOut(kbRoot, "rev-parse", "--is-inside-work-tree")
+	return err == nil && strings.TrimSpace(string(out)) == "true"
+}
+
+func transitFinding(file, msg string) []report.Finding {
+	return []report.Finding{{
+		RuleID:  "PYLON073",
+		Grade:   report.GradeForced,
+		File:    file,
+		Line:    1,
+		Message: msg,
+	}}
+}
+
+// checkCommitObjectInTransit refuses when staged Markdown bodies,
+// manifests/pylons.yaml, or (when generated) packages/ differ from or
+// are absent from the git index.
+func checkCommitObjectInTransit(kbRoot string) ([]report.Finding, bool) {
+	if !isGitWorkTree(kbRoot) {
+		return nil, false
+	}
+	var dirty []string
+
+	var stagedMD []string
+	for _, f := range stagedFiles(kbRoot) {
+		if strings.HasSuffix(f, ".md") {
+			stagedMD = append(stagedMD, f)
+		}
+	}
+	if len(stagedMD) > 0 {
+		args := append([]string{"diff", "--name-only", "--relative", "--"}, stagedMD...)
+		out, err := gitOut(kbRoot, args...)
+		if err != nil {
+			return transitFinding(stagedMD[0], fmt.Sprintf("cannot verify index parity for staged markdown: %v", err)), true
+		}
+		dirty = append(dirty, splitNonEmptyLines(string(out))...)
+	}
+
+	cfgRel := "manifests/pylons.yaml"
+	out, err := gitOut(kbRoot, "diff", "--name-only", "--relative", "--", cfgRel)
+	if err != nil {
+		return transitFinding(cfgRel, fmt.Sprintf("cannot verify index parity for %s: %v", cfgRel, err)), true
+	}
+	dirty = append(dirty, splitNonEmptyLines(string(out))...)
+	if _, err := os.Stat(filepath.Join(kbRoot, cfgRel)); err == nil {
+		if _, err := gitOut(kbRoot, "ls-files", "--error-unmatch", "--", cfgRel); err != nil {
+			dirty = append(dirty, cfgRel)
+		}
+	}
+
+	if generatesManifest(kbRoot, "packages") {
+		out, err := gitOut(kbRoot, "diff", "--name-only", "--relative", "--", "packages/")
+		if err != nil {
+			return transitFinding("packages/", fmt.Sprintf("cannot verify index parity for packages/: %v", err)), true
+		}
+		dirty = append(dirty, splitNonEmptyLines(string(out))...)
+		if _, err := os.Stat(filepath.Join(kbRoot, "packages")); err == nil {
+			out, err := gitOut(kbRoot, "ls-files", "--others", "--exclude-standard", "--", "packages/")
+			if err != nil {
+				return transitFinding("packages/", fmt.Sprintf("cannot list untracked files in packages/: %v", err)), true
+			}
+			dirty = append(dirty, splitNonEmptyLines(string(out))...)
+		}
+	}
+
+	if len(dirty) == 0 {
+		return nil, false
+	}
+	slices.Sort(dirty)
+	dirty = slices.Compact(dirty)
+	return transitFinding(dirty[0], fmt.Sprintf("unindexed changes in %s; stage them or stash them before committing", strings.Join(dirty, ", "))), true
+}
+
+type pushRef struct {
+	localRef string
+	localSHA string
+}
+
+// checkPushObjectInTransit reads git pre-push ref lines from stdin,
+// skips delete pushes, and refuses when a pushed ref's tree differs
+// from HEAD or the tracked working tree has uncommitted changes.
+func checkPushObjectInTransit(kbRoot string) ([]report.Finding, bool) {
+	if !isGitWorkTree(kbRoot) {
+		return nil, false
+	}
+
+	var refInput string
+	if stat, err := os.Stdin.Stat(); err == nil && (stat.Mode()&os.ModeCharDevice) == 0 {
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
+		if err != nil {
+			return transitFinding("HEAD", fmt.Sprintf("cannot read pre-push ref lines from stdin: %v", err)), true
+		}
+		refInput = string(raw)
+	}
+
+	var refs []pushRef
+	for _, line := range splitNonEmptyLines(refInput) {
+		fields := strings.Fields(line)
+		if len(fields) != 4 {
+			return transitFinding("HEAD", fmt.Sprintf("malformed pre-push ref line %q", line)), true
+		}
+		localRef, localSHA := fields[0], fields[1]
+		if localRef == "(delete)" || strings.Trim(localSHA, "0") == "" {
+			continue
+		}
+		refs = append(refs, pushRef{localRef: localRef, localSHA: localSHA})
+	}
+
+	if len(refs) > 0 {
+		headOut, err := gitOut(kbRoot, "rev-parse", "--verify", "HEAD^{tree}")
+		if err != nil {
+			return transitFinding("HEAD", fmt.Sprintf("cannot resolve HEAD tree: %v", err)), true
+		}
+		headTree := strings.TrimSpace(string(headOut))
+		for _, r := range refs {
+			localTreeOut, err := gitOut(kbRoot, "rev-parse", "--verify", r.localSHA+"^{tree}")
+			if err != nil {
+				return transitFinding("HEAD", fmt.Sprintf("cannot resolve pushed ref %s tree (%s): %v", r.localRef, r.localSHA, err)), true
+			}
+			if strings.TrimSpace(string(localTreeOut)) != headTree {
+				return transitFinding("HEAD", fmt.Sprintf("pushed ref %s tree differs from HEAD; push from its own checked-out worktree", r.localRef)), true
+			}
+		}
+	}
+
+	statusOut, err := gitOut(kbRoot, "status", "--porcelain=v1", "-z", "--untracked-files=no")
+	if err != nil {
+		return transitFinding("HEAD", fmt.Sprintf("cannot inspect tracked working tree: %v", err)), true
+	}
+	if changed := parsePorcelainZPaths(string(statusOut)); len(changed) > 0 {
+		return transitFinding(changed[0], fmt.Sprintf("tracked tree has uncommitted changes (%s); commit or stash them before pushing", strings.Join(changed, ", "))), true
+	}
+	return nil, false
+}
+
+func parsePorcelainZPaths(out string) []string {
+	entries := strings.Split(out, "\x00")
+	var changed []string
+	for i := 0; i < len(entries); i++ {
+		e := entries[i]
+		if len(e) <= 3 {
+			continue
+		}
+		changed = append(changed, e[3:])
+		if e[0] == 'R' || e[0] == 'C' || e[1] == 'R' || e[1] == 'C' {
+			i++
+		}
+	}
+	slices.Sort(changed)
+	return slices.Compact(changed)
 }
 
 func renderHuman(findings []report.Finding) {
