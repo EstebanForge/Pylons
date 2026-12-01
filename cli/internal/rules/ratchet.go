@@ -6,19 +6,38 @@ package rules
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/estebanforge/pylons/cli/internal/config"
 	"github.com/estebanforge/pylons/cli/internal/report"
+	"github.com/estebanforge/pylons/cli/internal/resolve"
 )
+
+// ProofCoverage records deterministic proof-coverage counts and ratios
+// across contract.stable surfaces, machines: lifecycles, and formal proofs.
+type ProofCoverage struct {
+	ProvenContracts      int     `json:"proven_contracts"`
+	TotalStableContracts int     `json:"total_stable_contracts"`
+	ContractRatio        float64 `json:"contract_ratio"`
+	ProvenMachines       int     `json:"proven_machines"`
+	TotalMachines        int     `json:"total_machines"`
+	MachineRatio         float64 `json:"machine_ratio"`
+	FormalProofs         int     `json:"formal_proofs"`
+	TotalContracts       int     `json:"total_contracts"`
+	FormalRatio          float64 `json:"formal_ratio"`
+}
 
 // RatchetBaseline is the committed advisory budget: per-package and
 // per-zone advisory counts from a full lint run.
 type RatchetBaseline struct {
-	Counts map[string]int `json:"counts"`
+	Counts        map[string]int `json:"counts"`
+	ProofCoverage *ProofCoverage `json:"proof_coverage,omitempty"`
 }
 
 // ratchetBaselinePath is the baseline file inside the ledger; a human
@@ -55,9 +74,14 @@ func RunRatchet(kbRoot string, opts RatchetOptions) ([]report.Finding, error) {
 		}
 	}
 	counts := advisoryCounts(findings)
+	cfg, cfgErr := config.Load(kbRoot)
+	var cov ProofCoverage
+	if cfgErr == nil {
+		cov = computeProofCoverage(kbRoot, cfg, opts.AllowExternal)
+	}
 
 	if opts.Update {
-		if err := writeRatchetBaseline(kbRoot, counts); err != nil {
+		if err := writeRatchetBaseline(kbRoot, counts, cov); err != nil {
 			return nil, err
 		}
 		fmt.Fprintf(os.Stderr, "ratchet: baseline written with %d advisories across %d groups\n", len(findings), len(counts))
@@ -67,7 +91,7 @@ func RunRatchet(kbRoot string, opts RatchetOptions) ([]report.Finding, error) {
 	raw, err := os.ReadFile(ratchetBaselinePath(kbRoot))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return []report.Finding{{
+			out := []report.Finding{{
 				RuleID:      "PYLON042",
 				Severity:    report.SeverityAdvisory,
 				Grade:       report.GradeAdvisory,
@@ -75,7 +99,11 @@ func RunRatchet(kbRoot string, opts RatchetOptions) ([]report.Finding, error) {
 				Line:        1,
 				Message:     "no advisory baseline; the ratchet adopts on the first --update",
 				Remediation: "Run pylon review ratchet --update to create manifests/ratchet.json, review it, and commit it.",
-			}}, nil
+			}}
+			if cfgErr == nil {
+				out = append(out, checkProofCoverageFloor(cfg, cov)...)
+			}
+			return out, nil
 		}
 		return nil, err
 	}
@@ -90,13 +118,178 @@ func RunRatchet(kbRoot string, opts RatchetOptions) ([]report.Finding, error) {
 			out = append(out, ratchetRegression(key, counts[key], base, findings))
 		}
 	}
+	if cfgErr == nil {
+		out = append(out, checkProofCoverageFloor(cfg, cov)...)
+	}
 	return out, nil
+}
+
+func checkProofCoverageFloor(cfg config.Config, cov ProofCoverage) []report.Finding {
+	if cfg.MinProofCoverage == nil {
+		return nil
+	}
+	total := cov.TotalStableContracts + cov.TotalMachines
+	if total == 0 {
+		return nil
+	}
+	proven := cov.ProvenContracts + cov.ProvenMachines
+	ratio := float64(proven) / float64(total)
+	if ratio < *cfg.MinProofCoverage {
+		return []report.Finding{{
+			RuleID:   "PYLON079",
+			Severity: report.SeverityError,
+			Grade:    report.GradeForced,
+			File:     "manifests/ratchet.json",
+			Line:     1,
+			Message:  fmt.Sprintf("proof coverage %.2f%% (%d/%d) is below min_proof_coverage %.2f%%", ratio*100, proven, total, *cfg.MinProofCoverage*100),
+		}}
+	}
+	return nil
+}
+
+func roundRatio4(num, den int) float64 {
+	if den <= 0 {
+		return 0
+	}
+	return math.Round(float64(num)/float64(den)*10000) / 10000
+}
+
+func computeProofCoverage(kbRoot string, cfg config.Config, allowExternal bool) ProofCoverage {
+	var cov ProofCoverage
+	extDir := filepath.Join(kbRoot, "extensions")
+
+	resolveProofRef := func(ref string, components []string) (resolved, formal bool) {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			return false, false
+		}
+		_, projRoot, exts, baseRef, reason := resolveProjectTarget(kbRoot, ref, components, cfg)
+		if reason != "" || projRoot == "" {
+			return false, false
+		}
+		reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{
+			Extensions:    exts,
+			ExtDir:        extDir,
+			Ref:           baseRef,
+			AllowExternal: allowExternal,
+		})
+		if fk, isFormal := formalProofKind(ref); isFormal {
+			return reg.Resolve(projRoot, fk, ref).Resolved, true
+		}
+		kind := resolve.KindFile
+		if strings.Contains(ref, "::") {
+			kind = resolve.KindSymbol
+		}
+		return reg.Resolve(projRoot, kind, ref).Resolved, false
+	}
+
+	_ = filepath.WalkDir(kbRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, rerr := filepath.Rel(kbRoot, p)
+		if rerr != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if isRootSkippedDir(kbRoot, p) || strings.HasPrefix(d.Name(), "_") || isNestedLedgerDir(kbRoot, p) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(d.Name()) != ".md" || strings.Contains(rel, "/archive/") || !d.Type().IsRegular() {
+			return nil
+		}
+		for _, pat := range cfg.Exclude {
+			if resolve.MatchGlob(pat, rel) {
+				return nil
+			}
+		}
+		content, readErr := readBounded(p)
+		if readErr != nil {
+			return nil
+		}
+
+		var pf resolve.PlanFrontMatter
+		if resolve.ParsePlanFrontMatter(content, &pf) && pf.Type == "plan" {
+			cov.TotalStableContracts += len(pf.Contract.Stable)
+			cov.TotalContracts += len(pf.Contract.Stable) + len(pf.Contract.Editing) + len(pf.Contract.Unstable)
+			for _, m := range pf.Contract.Stable {
+				entryProven := false
+				entryFormal := false
+				for _, field := range []string{"verified_by", "falsified_by"} {
+					ref, _ := m[field].(string)
+					res, isFormal := resolveProofRef(ref, pf.Components)
+					if res {
+						entryProven = true
+						if isFormal {
+							entryFormal = true
+						}
+					}
+				}
+				if entryProven {
+					cov.ProvenContracts++
+				}
+				if entryFormal {
+					cov.FormalProofs++
+				}
+			}
+			for _, list := range [][]any{pf.Contract.Editing, pf.Contract.Unstable} {
+				for _, raw := range list {
+					m, ok := raw.(map[string]any)
+					if !ok {
+						continue
+					}
+					for _, field := range []string{"verified_by", "falsified_by"} {
+						ref, _ := m[field].(string)
+						if res, isFormal := resolveProofRef(ref, pf.Components); res && isFormal {
+							cov.FormalProofs++
+							break
+						}
+					}
+				}
+			}
+		}
+
+		var meta resolve.DocMeta
+		if resolve.ParseDocMeta(content, &meta) && len(meta.Machines) > 0 {
+			for _, m := range meta.Machines {
+				cov.TotalMachines++
+				machineProven := false
+				machineFormal := false
+				refs := append([]string{}, m.VerifiedBy...)
+				refs = append(refs, m.FalsifiedBy...)
+				for _, ref := range refs {
+					res, isFormal := resolveProofRef(ref, meta.Components)
+					if res {
+						machineProven = true
+						if isFormal {
+							machineFormal = true
+						}
+					}
+				}
+				if machineProven {
+					cov.ProvenMachines++
+				}
+				if machineFormal {
+					cov.FormalProofs++
+				}
+			}
+		}
+		return nil
+	})
+
+	cov.ContractRatio = roundRatio4(cov.ProvenContracts, cov.TotalStableContracts)
+	cov.MachineRatio = roundRatio4(cov.ProvenMachines, cov.TotalMachines)
+	cov.FormalRatio = roundRatio4(cov.FormalProofs, cov.TotalContracts)
+	return cov
 }
 
 // writeRatchetBaseline stores the baseline atomically so a crash cannot
 // leave a truncated file behind.
-func writeRatchetBaseline(kbRoot string, counts map[string]int) error {
-	data, err := json.MarshalIndent(RatchetBaseline{Counts: counts}, "", "  ")
+func writeRatchetBaseline(kbRoot string, counts map[string]int, cov ProofCoverage) error {
+	data, err := json.MarshalIndent(RatchetBaseline{Counts: counts, ProofCoverage: &cov}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal ratchet baseline: %w", err)
 	}

@@ -246,6 +246,7 @@
       "owners",
       "ticket",
       "applies_to",
+      "enforced_by",
       "supersedes",
       "artifact",
       "asana",
@@ -367,6 +368,8 @@
       "contracts",
       "guard",
       "guardrail",
+      "verified_by",
+      "links",
       "ai_authored_contributed",
       "volume_pressure",
       "tags"

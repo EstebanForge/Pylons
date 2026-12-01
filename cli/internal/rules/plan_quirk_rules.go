@@ -5,6 +5,7 @@ package rules
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -58,6 +59,10 @@ func scanPlanAndQuirkRules(kbRoot string, docs []corpusDoc, cfg config.Config, o
 
 		if strings.HasPrefix(d.rel, "quirks/") {
 			out = append(out, checkQuirkRules(d)...)
+			out = append(out, checkQuirkGuardPointer(kbRoot, d, cfg, opts)...)
+		}
+		if d.meta.Type == "convention" || strings.HasPrefix(d.rel, "conventions/") {
+			out = append(out, checkConventionEnforcedBy(kbRoot, d, cfg, opts)...)
 		}
 	}
 	return out
@@ -250,6 +255,152 @@ func checkQuirkRules(d corpusDoc) []report.Finding {
 		}
 	}
 	return out
+}
+
+func checkConventionEnforcedBy(kbRoot string, d corpusDoc, cfg config.Config, opts LintOptions) []report.Finding {
+	switch filepath.Base(d.rel) {
+	case "AGENTS.md", "README.md":
+		return nil
+	}
+	if d.meta.Status != "enforced" {
+		return nil
+	}
+	var cm struct {
+		EnforcedBy []string `yaml:"enforced_by"`
+	}
+	parseYAMLFrontMatter(d.content, &cm)
+
+	var pointers []string
+	for _, raw := range cm.EnforcedBy {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			pointers = append(pointers, trimmed)
+		}
+	}
+	if len(pointers) == 0 {
+		return []report.Finding{errFinding("PYLON077", d.rel, 1, "convention with status: enforced requires at least one enforced_by: repo:// URI")}
+	}
+
+	var out []report.Finding
+	extDir := filepath.Join(kbRoot, "extensions")
+	for _, p := range pointers {
+		u, ok := resolve.ParseURI(p)
+		if !ok || u.Scheme != "repo" {
+			out = append(out, errFinding("PYLON077", d.rel, 1, "convention enforced_by: entry must be a repo:// URI: "+p))
+			continue
+		}
+		if !opts.HasCode {
+			continue
+		}
+		_, projRoot, exts, baseRef, reason := resolveProjectTarget(kbRoot, p, nil, cfg)
+		if reason != "" || projRoot == "" {
+			if reason == "" {
+				reason = "no matching project root"
+			}
+			out = append(out, errFinding("PYLON077", d.rel, 1, "unresolvable enforced_by: "+p+" ("+reason+")"))
+			continue
+		}
+		reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{
+			Extensions:    exts,
+			ExtDir:        extDir,
+			Ref:           baseRef,
+			AllowExternal: opts.AllowExternal,
+		})
+		if v := reg.Resolve(projRoot, resolve.KindFile, p); !v.Resolved {
+			out = append(out, errFinding("PYLON077", d.rel, 1, "unresolved enforced_by: file pointer "+p+" ("+v.Detail+")"))
+		}
+	}
+	return out
+}
+
+func checkQuirkGuardPointer(kbRoot string, d corpusDoc, cfg config.Config, opts LintOptions) []report.Finding {
+	switch filepath.Base(d.rel) {
+	case "AGENTS.md", "README.md":
+		return nil
+	}
+	if d.meta.Status != "" && d.meta.Status != "active" {
+		return nil
+	}
+	created, err := time.Parse("2006-01-02", strings.TrimSpace(d.meta.Created))
+	if err != nil || time.Since(created) <= 30*24*time.Hour {
+		return nil
+	}
+	guard := strings.TrimSpace(d.meta.Guard)
+	if guard == "" || guard == "accepted-risk" || !quirkGuards[guard] {
+		return nil
+	}
+
+	var qg struct {
+		Guardrail  string   `yaml:"guardrail"`
+		VerifiedBy string   `yaml:"verified_by"`
+		Links      []string `yaml:"links"`
+	}
+	parseYAMLFrontMatter(d.content, &qg)
+
+	switch guard {
+	case "test", "lint-rule":
+		ptr := strings.TrimSpace(qg.VerifiedBy)
+		if ptr == "" {
+			ptr = strings.TrimSpace(qg.Guardrail)
+		}
+		if ptr == "" {
+			return []report.Finding{errFinding("PYLON078", d.rel, 1, "active quirk with guard: "+guard+" requires a non-empty guardrail: or verified_by: pointer after 30 days")}
+		}
+		if !opts.HasCode {
+			return nil
+		}
+		_, projRoot, exts, baseRef, reason := resolveProjectTarget(kbRoot, ptr, nil, cfg)
+		if reason != "" || projRoot == "" {
+			if reason == "" {
+				reason = "no matching project root"
+			}
+			return []report.Finding{errFinding("PYLON078", d.rel, 1, "unresolvable quirk "+guard+" pointer "+ptr+" ("+reason+")")}
+		}
+		reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{
+			Extensions:    exts,
+			ExtDir:        filepath.Join(kbRoot, "extensions"),
+			Ref:           baseRef,
+			AllowExternal: opts.AllowExternal,
+		})
+		kind := resolve.KindFile
+		if strings.Contains(ptr, "::") {
+			kind = resolve.KindSymbol
+		}
+		if v := reg.Resolve(projRoot, kind, ptr); !v.Resolved {
+			return []report.Finding{errFinding("PYLON078", d.rel, 1, "unresolved quirk "+guard+" pointer "+ptr+" ("+v.Detail+")")}
+		}
+	case "convention":
+		var targets []string
+		for _, raw := range qg.Links {
+			t := strings.TrimSpace(raw)
+			if strings.HasPrefix(t, "pylon://conventions/") {
+				targets = append(targets, t)
+			}
+		}
+		if g := strings.TrimSpace(qg.Guardrail); strings.HasPrefix(g, "pylon://conventions/") {
+			targets = append(targets, g)
+		}
+		if len(targets) == 0 {
+			return []report.Finding{errFinding("PYLON078", d.rel, 1, "active quirk with guard: convention requires a pylon://conventions/ target in links: or guardrail: after 30 days")}
+		}
+		var out []report.Finding
+		for _, target := range targets {
+			u, ok := resolve.ParseURI(target)
+			if !ok || u.Scheme != "pylon" {
+				out = append(out, errFinding("PYLON078", d.rel, 1, "invalid convention URI: "+target))
+				continue
+			}
+			relPath := filepath.Clean(strings.TrimPrefix(u.Path, "/"))
+			if strings.HasPrefix(relPath, "..") || filepath.IsAbs(relPath) {
+				out = append(out, errFinding("PYLON078", d.rel, 1, "invalid convention URI path: "+target))
+				continue
+			}
+			if _, statErr := os.Stat(filepath.Join(kbRoot, relPath)); statErr != nil {
+				out = append(out, errFinding("PYLON078", d.rel, 1, "unresolved quirk convention target: "+target))
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func checkStaleBranchMentions(kbRoot string, d corpusDoc, cfg config.Config) []report.Finding {

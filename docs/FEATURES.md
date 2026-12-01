@@ -280,7 +280,7 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 
 - **What**: A committed advisory budget per package and per zone, stored in `manifests/ratchet.json`.
 - **The pain**: Advisories never block, so their count grows forever. Review debt is invisible until it is normal.
-- **How it works**: `pylon review ratchet` compares today's advisory counts against the baseline. A rise is `FORCED` (`PYLON042`) and names the files behind it. `--update` re-baselines after review; a human commits the new budget.
+- **How it works**: `pylon review ratchet` compares today's advisory counts against the baseline and records proof-coverage ratios across `contract.stable`, `machines:`, and formal proofs (`tla`/`lean`). A rise is `FORCED` (`PYLON042`) and names the files behind it; an optional `min_proof_coverage` floor in `manifests/pylons.yaml` fails `FORCED` (`PYLON079`) when proof coverage drops below it. `--update` re-baselines after review; a human commits the new budget.
 - **Guard**: Clock-driven advisories (stale packages, audit dates, plan branches) sit outside the budget, so the gate never fails with zero edits.
 
 #### Rework rate (`pylon review rework`)

@@ -24,23 +24,9 @@ Agreed 2026-11-23 and deferred. Nothing here is scheduled. Every gate runs on on
 - **Not in scope**: A global `core.hooksPath` or `init.templateDir` dispatcher. It takes over hooks that belong to other tools.
 - **Needs**: The server boundary gives the CI path its workflow.
 
-#### enforced-by-pointer
-- **Problem**: A convention can carry `status: enforced`, but no rule asks for proof that something enforces it.
-- **Design**: A frontmatter key `enforced_by:` on conventions. It holds a list of `repo://` URIs. One `FORCED` rule fires when `status: enforced` has no pointer, or when a pointer does not resolve. Reuse the `file` contract resolver. Register the key in the frontmatter keys of the vocabulary and in the convention template, or the unknown-key rule fires.
-- **Tests**: Fail first on a missing key and on a dead pointer. Pass on a pointer that resolves.
-- **Not in scope**: Running the rule files. They run in the CI of the code repository. The ledger proves that the file exists.
-- **Needs**: Nothing.
-
 ### guardrails-proof-and-recovery
 
 Agreed 2026-11-26 and deferred. Nothing here is scheduled. These items extend static guardrails, contract proof strictness, audit observability, and rollback recovery inside Pylons' deterministic offline boundary (complements `enforcement-hardening` above, which already covers `server-boundary`, `no-verify-guard`, `bypass-marker`, `history-aware-rules`, `enforced-by-pointer`, and `code-repo-gate`). Code paths are left out on purpose; read the engine first.
-
-#### quirk-guard-pointer
-- **Problem**: `PYLON028` checks that `guard:` on an active quirk over 30 days old is one of `lint-rule`, `convention`, `test`, or `accepted-risk`. A quirk can claim `guard: test` or `guard: lint-rule` without pointing to a real test or rule, so the guard rots into an unverified claim.
-- **Design**: Extend `PYLON028` (or add a companion `FORCED` rule) so `guard: test` and `guard: lint-rule` require a non-empty `guardrail:` (or `verified_by:`) pointer that resolves against tracked project sources via the `file` or `symbol` contract resolver. Require `guard: convention` to resolve a `pylon://conventions/` target. Keep `guard: accepted-risk` pointer-free, with an optional `links:` entry to an accepted decision. Update `manifests/rules.json` and `manifests/vocabulary.json` if new keys or rules are added.
-- **Tests**: Fail first on an active quirk over 30 days old with `guard: test` and an empty or dead pointer, and on `guard: convention` without a resolving convention link. Pass when the pointer resolves or `guard: accepted-risk` is set.
-- **Not in scope**: Running the referenced test or lint rule from `pylon`. The code repository CI runs it.
-- **Needs**: Nothing.
 
 #### contract-assumptions
 - **Problem**: A stable contract carries `verified_by:` or `falsified_by:`, but the proof stands on unstated ground. A test proves the promise only while the dependency pin, the config, and the touched code stay still. When that ground moves, the proof dies without a trace, and PYLON040 never asks again because the pointer still resolves.
@@ -97,26 +83,12 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 
 Agreed 2026-12-01 and deferred. Nothing here is scheduled. These items strengthen Pylons' static verification guarantees and internal engine reliability without breaking its zero-model-call, zero-network, single-binary spine. They complement `strict-contract-proof`, `contract-assumptions`, `ledger-trend-export`, and `object-in-transit` above. Code paths are left out on purpose; read the engine first.
 
-#### proof-coverage-ratchet
-- **Problem**: `ratchet.json` tracks advisory debt counts, but teams have no deterministic metric for what share of `contract.stable` surfaces and `machines:` lifecycles actually carry resolving `verified_by:`/`falsified_by:` (or formal `tla`/`lean`) pointers.
-- **Design**: Compute deterministic proof-coverage ratios (`proven_contracts / total_stable_contracts`, `proven_machines / total_machines`, and `formal_proofs / total_contracts`) in `pylon review ratchet` (and include them in `ledger-trend-export` when it ships). Add an optional `min_proof_coverage` threshold (or ratchet-no-regression flag) in `manifests/pylons.yaml` that fails `FORCED` when coverage drops below the configured floor.
-- **Tests**: Fail first when a new `contract.stable` entry or `machines:` lifecycle lands without a proof pointer while the coverage floor is active; pass when coverage meets or exceeds the floor. Verify byte-stable JSON output.
-- **Not in scope**: Measuring code line/branch test coverage (repo CI owns test coverage).
-- **Needs**: Nothing; integrates with `strict-contract-proof` and `ledger-trend-export`.
-
 #### deterministic-simulation-tests
 - **Problem**: `pylon` has time-dependent rules (such as the 30-day quirk guard window in `PYLON028` and staleness windows) and multi-step git/filesystem state transitions (`gate pre-commit`, `gate pre-push`, `self-update`, `reflect`) currently covered only by static, hand-written fixtures.
 - **Design**: Inject a `Clock` interface (`Now() time.Time`) across `cli/internal/rules/` and `cli/internal/resolve/` instead of calling `time.Now()` directly. Add a seeded simulation test harness in `cli/` driven by a deterministic PRNG (`PYLON_SIM_SEED`) that generates synthetic git-history timelines, file-rename storms, partial-staging states, and quirk-aging sequences, asserting invariants and exact replayability from any failing seed.
 - **Tests**: Verify that replaying the same `PYLON_SIM_SEED` produces identical findings and exit codes, and that clock-advancing simulations trigger `PYLON028` at exact day boundaries.
 - **Not in scope**: Simulating target application runtimes or network I/O.
 - **Needs**: Nothing.
-
-#### unified-check-pipeline
-- **Problem**: `pylon lint`, `pylon gate pre-commit`, `pylon gate pre-push`, and `pylon review` share rule catalogs, but input validation, scope resolution, and runner wiring can still diverge across subcommands, letting a bug or bypass affect one gate while passing another.
-- **Design**: Consolidate `lint`, `gate pre-commit`, `gate pre-push`, and `review` onto one shared evaluation pipeline in `cli/internal/rules/` that takes a single resolved target scope (staged index, commit range, working tree, or full corpus) and runs identical config loading, strict frontmatter parsing, rule evaluation, and baseline filtering.
-- **Tests**: Parity tests asserting that running `lint` and `gate` over the exact same resolved file set produces identical finding IDs, grades, and exit codes.
-- **Not in scope**: Changing per-command CLI flags or output formats (`human`, `json`, `sarif`).
-- **Needs**: Coordinates with `object-in-transit` for index vs working-tree preconditions.
 
 ## Explicitly Not Adopted
 

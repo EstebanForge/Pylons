@@ -10,6 +10,7 @@ owners:
   - Pylons
 ticket: []
 applies_to: ["all"]
+enforced_by: []              # Required when status: enforced; list of repo:// URIs
 asana: []                    # Ticket(s) prompting the convention
 supersedes: []
 artifact: ""

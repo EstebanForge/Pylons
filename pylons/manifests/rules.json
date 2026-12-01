@@ -509,5 +509,26 @@
     "severity": "error",
     "description": "Document status changed outside the declared transitions for its zone.",
     "fix_hint": "Use a valid status transition from manifests/vocabulary.json."
+  },
+  {
+    "id": "PYLON077",
+    "name": "convention_enforced_by",
+    "severity": "error",
+    "description": "An enforced convention lacks a resolving enforced_by: repo:// pointer.",
+    "fix_hint": "Add repo:// URIs to enforced_by: that resolve to existing files in tracked projects."
+  },
+  {
+    "id": "PYLON078",
+    "name": "quirk_guard_pointer",
+    "severity": "error",
+    "description": "Quirk guard: test, lint-rule, or convention lacks a resolving guardrail or convention pointer after 30 days.",
+    "fix_hint": "Set guardrail: or verified_by: to a resolving file or symbol, or link a pylon://conventions/ target for guard: convention."
+  },
+  {
+    "id": "PYLON079",
+    "name": "proof_coverage_below_floor",
+    "severity": "error",
+    "description": "Proof coverage across stable contracts and machines dropped below min_proof_coverage.",
+    "fix_hint": "Add resolving verified_by: or falsified_by: pointers to contract.stable entries and machines:."
   }
 ]

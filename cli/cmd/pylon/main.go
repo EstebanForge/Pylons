@@ -709,9 +709,12 @@ func run(args []string) int {
 			rules.Remediate(findings)
 			return renderFindings(findings, format, ci)
 		case "history":
-			findings := rules.HistoryRulesRange(kbRoot, diffBase)
-			rules.Remediate(findings)
-			return renderFindings(findings, format, ci)
+			res := rules.Evaluate(kbRoot, rules.CheckRequest{
+				Scope:          rules.ScopeCommitRange,
+				BaseRef:        diffBase,
+				IncludeHistory: true,
+			})
+			return renderFindings(res.Findings, format, ci)
 		default:
 			fmt.Fprintf(os.Stderr, "pylon: unknown review subcommand %s\n", rest[0])
 			return 2
