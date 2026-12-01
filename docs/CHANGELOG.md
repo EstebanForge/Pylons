@@ -12,6 +12,8 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-01
 
+- Engine enforcement evidence (`PYLON077`): a convention with `status: enforced` now also satisfies enforcement with `artifact:` naming an existing catalog rule (for example `artifact: PYLON014`), without needing an `enforced_by: repo://` pointer into project source.
+- Package zone fix (`PYLON013`): the known-package set now covers every `type: package` document corpus-wide (archive excluded), so `depends_on:` may reference maps in `packages-standalone/` and sibling zones.
 - Contract assumptions (`PYLON080`, `PYLON081`, `PYLON082`): plan contract entries now accept `assumptions:` lists of `repo://`, `path::symbol`, `pylon://`, or non-empty prose strings (`PYLON080` `FORCED` grammar, `PYLON081` `ADVISORY` when `assumptions:` has no `verified_by:`/`falsified_by:` proof pointer, `PYLON082` `ADVISORY` on dead assumption refs in `lint --changed` and `review staleness`, promoted to `FORCED` under `strict_proofs`).
 - Ledger trend export (`pylon review trends`): walks git commits in `--window` by commit timestamp (`--package`, `--format human|json`) to emit deterministic per-rule finding counts, ratchet deltas, rework ratios, and utility citation/injection totals.
 

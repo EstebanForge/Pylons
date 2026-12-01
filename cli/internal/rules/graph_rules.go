@@ -133,7 +133,9 @@ func checkPackageDependencies(docs []corpusDoc) []report.Finding {
 		fm  resolve.PackageFrontMatter
 	}
 	for _, d := range docs {
-		if !strings.HasPrefix(d.rel, "packages/") || strings.Contains(d.rel, "/archive/") {
+		// Package maps live in any zone (packages/, packages-standalone/);
+		// archived ones define nothing.
+		if strings.Contains(d.rel, "/archive/") {
 			continue
 		}
 		var fm resolve.PackageFrontMatter

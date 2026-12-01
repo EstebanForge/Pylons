@@ -341,6 +341,7 @@ func checkConventionEnforcedBy(kbRoot string, d corpusDoc, cfg config.Config, op
 	}
 	var cm struct {
 		EnforcedBy []string `yaml:"enforced_by"`
+		Artifact   string   `yaml:"artifact"`
 	}
 	parseYAMLFrontMatter(d.content, &cm)
 
@@ -351,6 +352,11 @@ func checkConventionEnforcedBy(kbRoot string, d corpusDoc, cfg config.Config, op
 		}
 	}
 	if len(pointers) == 0 {
+		// An artifact naming a shipped catalog rule is enforcement the
+		// engine itself carries; it needs no source pointer.
+		if _, ok := Catalog[strings.TrimSpace(cm.Artifact)]; ok {
+			return nil
+		}
 		return []report.Finding{errFinding("PYLON077", d.rel, 1, "convention with status: enforced requires at least one enforced_by: repo:// URI")}
 	}
 
