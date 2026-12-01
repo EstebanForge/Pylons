@@ -5,6 +5,7 @@ package rules
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,15 @@ func TestPackageDependenciesKnownAcrossZones(t *testing.T) {
 	}
 	if len(got) != 2 || !contains(got, "packages/baz.md") || !contains(got, "packages/zap.md") {
 		t.Fatalf("expected PYLON013 only on baz and zap, got %v", got)
+	}
+
+	// note: on contract entries mirrors exposes: free text; contract
+	// entries stay closed otherwise (PYLON001 parse error on unknown keys).
+	mustWriteFile(t, filepath.Join(kb, "plans", "noted.md"), "---\ntitle: Noted\ntype: plan\nstatus: proposed\nticket: [T-1]\ncomponents: [app]\ncontract:\n  stable:\n    - kind: symbol\n      id: repo://app/svc.go::Run\n      note: \"entry descriptor\"\n      wrong_if: \"breaks\"\n---\n\n# Noted\n")
+	for _, f := range Lint(kb, LintOptions{}) {
+		if f.RuleID == "PYLON001" && strings.Contains(f.Message, "noted.md") {
+			t.Fatalf("note: on a contract entry must parse, got %+v", f)
+		}
 	}
 }
 
