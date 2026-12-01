@@ -34,8 +34,9 @@ var mergeDangerDoors = map[string]bool{"one-way": true, "two-way": true}
 // MergeDangerOptions carries the gate inputs: the pull request body
 // file (or "-" for stdin) and the diff base ref.
 type MergeDangerOptions struct {
-	Body string
-	Base string
+	Body                string
+	Base                string
+	RequireRollbackNote bool
 }
 
 // MergeDanger parses the pull request body, validates the merge
@@ -71,6 +72,7 @@ func MergeDanger(kbRoot string, opts MergeDangerOptions) ([]report.Finding, erro
 		fail("MERGE_DANGER_INVALID: the merge danger line must read 'Merge danger: <one-way|two-way> | blast radius: <scope in one phrase>'")
 	default:
 		findings = append(findings, validateOneWayConsistency(kbRoot, opts, door, blast, raw, mergeLine)...)
+		findings = append(findings, validateOneWayRollback(kbRoot, opts, door, raw, mergeLine)...)
 	}
 	findings = append(findings, deriveMergeDanger(kbRoot, opts, door, fail)...)
 	return findings, nil
@@ -274,6 +276,34 @@ var majorRe = regexp.MustCompile(`#major\b`)
 // dataMigrationRe matches a Data migration: note at a line start; a
 // quoted mention in the body proves nothing.
 var dataMigrationRe = regexp.MustCompile(`(?m)^Data migration:\s*\S`)
+
+// rollbackNoteRe matches a Rollback: or Recovery: note at a line start.
+var rollbackNoteRe = regexp.MustCompile(`(?m)^(Rollback|Recovery):[ \t]*\S`)
+
+func validateOneWayRollback(kbRoot string, opts MergeDangerOptions, door, body string, mergeLine int) []report.Finding {
+	if door != "one-way" {
+		return nil
+	}
+	required := opts.RequireRollbackNote
+	if !required {
+		cfg, err := config.Load(kbRoot)
+		if err != nil {
+			return []report.Finding{notEvaluated(opts.Body)}
+		}
+		required = cfg.RequireRollbackNote
+	}
+	if !required || rollbackNoteRe.MatchString(body) {
+		return nil
+	}
+	return []report.Finding{{
+		RuleID:   mergeDangerRuleID,
+		Severity: report.SeverityError,
+		Grade:    report.GradeForced,
+		File:     opts.Body,
+		Line:     mergeLine,
+		Message:  "MERGE_DANGER_ROLLBACK_MISSING: a one-way door requires a non-empty 'Rollback:' or 'Recovery:' note at a line start in the body",
+	}}
+}
 
 // projectHasReleaseMarker reports whether the commits in the code
 // project's diff carry a release marker: a breaking type subject or a

@@ -48,6 +48,26 @@ type stagedManifest struct {
 	Binary  map[string]string `json:"binary_sha256,omitempty"`
 }
 
+type backupManifest struct {
+	PreviousVersion string            `json:"previous_version"`
+	TargetVersion   string            `json:"target_version"`
+	BinaryPath      string            `json:"binary_path,omitempty"`
+	BackedUp        map[string]string `json:"backed_up"`
+	Modes           map[string]uint32 `json:"modes,omitempty"`
+	Added           []string          `json:"added,omitempty"`
+}
+
+// RollbackResult describes the outcome of SelfUpdateRollback.
+type RollbackResult struct {
+	Version        string
+	Restored       []string
+	Removed        []string
+	BinaryRestored bool
+	BinaryPath     string
+	BackupDir      string
+	DryRun         bool
+}
+
 func SelfUpdate(kbRoot, stagedDir string, force, dryRun bool) (UpdateResult, error) {
 	var res UpdateResult
 	res.Force = force
@@ -200,24 +220,69 @@ func SelfUpdate(kbRoot, stagedDir string, force, dryRun bool) (UpdateResult, err
 		}
 		return root
 	}
-	for _, rel := range res.Replaced {
-		if _, exists := diskHash(rel); !exists {
-			continue
-		}
+	bm := backupManifest{
+		PreviousVersion: oldVersionLabel(kbRoot),
+		TargetVersion:   newM.Version,
+		BinaryPath:      res.BinaryPath,
+		BackedUp:        map[string]string{},
+		Modes:           map[string]uint32{},
+	}
+	recordBackup := func(rel string) error {
 		if backupRoot == "" {
 			backupRoot = nextBackup()
 			res.BackupDir, _ = filepath.Rel(kbRoot, backupRoot)
 		}
-		if err := backupFile(kbRoot, backupRoot, rel); err != nil {
+		hash, mode, err := backupFileWithMeta(kbRoot, backupRoot, rel)
+		if err != nil {
+			return err
+		}
+		bm.BackedUp[rel] = hash
+		bm.Modes[rel] = uint32(mode)
+		return nil
+	}
+	for _, rel := range res.Replaced {
+		if _, exists := diskHash(rel); !exists {
+			bm.Added = append(bm.Added, rel)
+			continue
+		}
+		if err := recordBackup(rel); err != nil {
 			return res, err
 		}
 	}
 	for _, rel := range res.Removed {
-		if backupRoot == "" {
-			backupRoot = nextBackup()
-			res.BackupDir, _ = filepath.Rel(kbRoot, backupRoot)
+		if err := recordBackup(rel); err != nil {
+			return res, err
 		}
-		if err := backupFile(kbRoot, backupRoot, rel); err != nil {
+	}
+	if _, err := os.Stat(filepath.Join(kbRoot, "manifests", "product.json")); err == nil {
+		if err := recordBackup("manifests/product.json"); err != nil {
+			return res, err
+		}
+	} else {
+		bm.Added = append(bm.Added, "manifests/product.json")
+	}
+	if res.BinaryNew {
+		if _, exists := diskHash(res.BinaryPath); exists {
+			if err := recordBackup(res.BinaryPath); err != nil {
+				return res, err
+			}
+		} else {
+			bm.Added = append(bm.Added, res.BinaryPath)
+		}
+	}
+	// Persist the backup manifest and latest pointer before mutating
+	// any target file so a partial update can still roll back.
+	if backupRoot != "" {
+		slices.Sort(bm.Added)
+		manifestBytes, err := json.MarshalIndent(bm, "", "  ")
+		if err != nil {
+			return res, err
+		}
+		if err := atomicWrite(filepath.Join(backupRoot, "backup.json"), append(manifestBytes, '\n'), 0o644); err != nil {
+			return res, err
+		}
+		latestName := filepath.Base(backupRoot)
+		if err := atomicWrite(filepath.Join(kbRoot, "_pylons-backup", "latest"), []byte(latestName+"\n"), 0o644); err != nil {
 			return res, err
 		}
 	}
@@ -261,19 +326,6 @@ func SelfUpdate(kbRoot, stagedDir string, force, dryRun bool) (UpdateResult, err
 	// The new manifest is the new truth: write it so the next update
 	// compares against the hashes actually installed, not the ones
 	// from the release two hops ago.
-	// Only bootstrap the backup dir when something will actually land
-	// in it: an announcement for a dir that is never created reads as
-	// a lost backup (observed on a pre-manifest ledger whose only
-	// backup-able file was the absent old product.json).
-	if _, err := os.Stat(filepath.Join(kbRoot, "manifests", "product.json")); err == nil {
-		if backupRoot == "" {
-			backupRoot = nextBackup()
-			res.BackupDir, _ = filepath.Rel(kbRoot, backupRoot)
-		}
-		if err := backupFile(kbRoot, backupRoot, "manifests/product.json"); err != nil {
-			return res, err
-		}
-	}
 	if err := atomicWrite(filepath.Join(kbRoot, "manifests", "product.json"), stagedData, 0o644); err != nil {
 		return res, err
 	}
@@ -290,9 +342,6 @@ func SelfUpdate(kbRoot, stagedDir string, force, dryRun bool) (UpdateResult, err
 			return res, err
 		}
 		dst := filepath.Join(kbRoot, "bin", binName)
-		if cur, err := os.ReadFile(dst); err == nil && sha256Hex(cur) == sha256Hex(bin) {
-			return res, nil
-		}
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return res, err
 		}
@@ -303,6 +352,120 @@ func SelfUpdate(kbRoot, stagedDir string, force, dryRun bool) (UpdateResult, err
 			return res, err
 		}
 	}
+	return res, nil
+}
+
+// SelfUpdateRollback restores product files and the pylon binary from
+// the latest _pylons-backup manifest, deleting files added by the
+// update. Fails closed when the backup or its hashes are missing or
+// corrupt.
+func SelfUpdateRollback(kbRoot string, dryRun bool) (RollbackResult, error) {
+	var res RollbackResult
+	res.DryRun = dryRun
+
+	latestBytes, err := os.ReadFile(filepath.Join(kbRoot, "_pylons-backup", "latest"))
+	if err != nil {
+		return res, fmt.Errorf("no self-update backup available: %w", err)
+	}
+	latestName := strings.TrimSpace(string(latestBytes))
+	if unsafeManifestPath(latestName) || strings.Contains(latestName, "/") {
+		return res, fmt.Errorf("corrupt backup pointer %q", latestName)
+	}
+	backupRoot := filepath.Join(kbRoot, "_pylons-backup", latestName)
+	res.BackupDir = filepath.ToSlash(filepath.Join("_pylons-backup", latestName))
+
+	manifestBytes, err := os.ReadFile(filepath.Join(backupRoot, "backup.json"))
+	if err != nil {
+		return res, fmt.Errorf("missing backup manifest: %w", err)
+	}
+	var bm backupManifest
+	if err := json.Unmarshal(manifestBytes, &bm); err != nil {
+		return res, fmt.Errorf("corrupt backup manifest: %w", err)
+	}
+	if len(bm.BackedUp) == 0 && len(bm.Added) == 0 {
+		return res, fmt.Errorf("empty backup manifest")
+	}
+	if bm.BinaryPath != "" && bm.BinaryPath != "bin/pylon" && bm.BinaryPath != "bin/pylon.exe" {
+		return res, fmt.Errorf("unsafe backup binary path %q", bm.BinaryPath)
+	}
+	res.Version = bm.PreviousVersion
+	res.BinaryPath = bm.BinaryPath
+
+	for _, rel := range slices.Sorted(maps.Keys(bm.BackedUp)) {
+		if unsafeManifestPath(rel) || (!productOwnedPath(rel) && rel != bm.BinaryPath) {
+			return res, fmt.Errorf("unsafe backup path %q", rel)
+		}
+		p := filepath.Join(backupRoot, filepath.FromSlash(rel))
+		st, err := os.Lstat(p)
+		if err != nil || !st.Mode().IsRegular() {
+			return res, fmt.Errorf("missing backup file %s", rel)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return res, fmt.Errorf("read backup file %s: %w", rel, err)
+		}
+		if sha256Hex(data) != bm.BackedUp[rel] {
+			return res, fmt.Errorf("backup file %s failed sha256 verification", rel)
+		}
+		if rel == bm.BinaryPath && bm.BinaryPath != "" {
+			res.BinaryRestored = true
+		} else {
+			res.Restored = append(res.Restored, rel)
+		}
+	}
+	for _, rel := range bm.Added {
+		if unsafeManifestPath(rel) || (!productOwnedPath(rel) && rel != bm.BinaryPath) {
+			return res, fmt.Errorf("unsafe added path %q", rel)
+		}
+		res.Removed = append(res.Removed, rel)
+	}
+	slices.Sort(res.Removed)
+
+	if dryRun {
+		return res, nil
+	}
+
+	for _, rel := range res.Restored {
+		src := filepath.Join(backupRoot, filepath.FromSlash(rel))
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return res, err
+		}
+		dst := filepath.Join(kbRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return res, err
+		}
+		mode := os.FileMode(0o644)
+		if m, ok := bm.Modes[rel]; ok && m != 0 {
+			mode = os.FileMode(m)
+		}
+		if err := atomicWrite(dst, data, mode); err != nil {
+			return res, err
+		}
+	}
+	for _, rel := range res.Removed {
+		if err := os.Remove(filepath.Join(kbRoot, filepath.FromSlash(rel))); err != nil && !os.IsNotExist(err) {
+			return res, err
+		}
+	}
+	if res.BinaryRestored {
+		src := filepath.Join(backupRoot, filepath.FromSlash(bm.BinaryPath))
+		bin, err := os.ReadFile(src)
+		if err != nil {
+			return res, err
+		}
+		dst := filepath.Join(kbRoot, filepath.FromSlash(bm.BinaryPath))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return res, err
+		}
+		if err := atomicWrite(dst+".pylons-new", bin, 0o755); err != nil {
+			return res, err
+		}
+		if err := os.Rename(dst+".pylons-new", dst); err != nil {
+			return res, err
+		}
+	}
+	_ = os.Remove(filepath.Join(kbRoot, "_pylons-backup", "latest"))
 	return res, nil
 }
 
@@ -317,17 +480,24 @@ func oldVersionLabel(kbRoot string) string {
 	return "unknown"
 }
 
-func backupFile(kbRoot, backupRoot, rel string) error {
+func backupFileWithMeta(kbRoot, backupRoot, rel string) (string, os.FileMode, error) {
 	src := filepath.Join(kbRoot, filepath.FromSlash(rel))
 	data, err := os.ReadFile(src)
 	if err != nil {
-		return err
+		return "", 0, err
+	}
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(src); err == nil {
+		mode = info.Mode().Perm()
 	}
 	dst := filepath.Join(backupRoot, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
+		return "", 0, err
 	}
-	return os.WriteFile(dst, data, 0o644)
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return "", 0, err
+	}
+	return sha256Hex(data), mode, nil
 }
 
 func atomicWrite(dst string, data []byte, mode os.FileMode) error {

@@ -52,7 +52,7 @@ Usage:
   pylon review staleness [--package <pkg>] [--fix] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review ratchet   [--update] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review rework    [--window <period>] [--package <pkg>] [--json] [--pylons <path>]
-  pylon review merge-danger --body <file|-> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
+  pylon review merge-danger --body <file|-> [--base <ref>] [--require-rollback-note] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review release-surface --pinned-releases <dir> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review gate-surface [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review history [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
@@ -70,6 +70,7 @@ Usage:
   pylon search <query>   [--limit <n>] [--all] [--format=human|json] [--json] [--pylons <path>]
   pylon manifest [rules|packages|product] [--check] [--release-version <v>] [--binary <os-arch>=<file>]... [--pylons <path>]
   pylon self-update --from <staged-release-dir> [--dry-run] [--force] [--pylons <path>]
+  pylon self-update --rollback [--dry-run] [--pylons <path>]
   pylon doctor           [--fix] [--format=human|json] [--pylons <path>]
   pylon explain <rule_id>
   pylon aroma search|recommend --corpus <dir> (--lines <path>:a-b | --snippet <file|-> | --diff <file|->) [--json]
@@ -172,6 +173,8 @@ func run(args []string) int {
 	importName := ""
 	importProfile := ""
 	strictProofs := false
+	requireRollbackNote := false
+	rollbackUpdate := false
 	outPath := ""
 	var rest []string
 	var cmd string
@@ -232,10 +235,14 @@ func run(args []string) int {
 			lintParity = true
 		case arg == "--strict-proofs":
 			strictProofs = true
+		case arg == "--require-rollback-note":
+			requireRollbackNote = true
 		case arg == "--update-baseline":
 			updateBaseline = true
 		case arg == "--dry-run":
 			dryRunUpdate = true
+		case arg == "--rollback":
+			rollbackUpdate = true
 		case arg == "--write":
 			importWrite = true
 		case arg == "--detached":
@@ -685,7 +692,7 @@ func run(args []string) int {
 		case "rework":
 			return cmdReworkRate(kbRoot, pkgArg, reworkWindow, format)
 		case "merge-danger":
-			return cmdMergeDanger(kbRoot, mergeBody, diffBase, format, ci)
+			return cmdMergeDanger(kbRoot, mergeBody, diffBase, requireRollbackNote, format, ci)
 		case "release-surface":
 			if pinnedReleases == "" {
 				fmt.Fprintln(os.Stderr, "pylon: review release-surface requires --pinned-releases <dir>")
@@ -927,7 +934,7 @@ func run(args []string) int {
 	case "receipt":
 		return receipt.Print(kbRoot, receiptLast, receiptCommand)
 	case "self-update":
-		return cmdSelfUpdate(kbRoot, annFrom, forceHooks, dryRunUpdate)
+		return cmdSelfUpdate(kbRoot, annFrom, forceHooks, dryRunUpdate, rollbackUpdate)
 
 	case "harvest":
 		if len(rest) == 0 || rest[0] != "pr" {
@@ -1053,12 +1060,12 @@ func cmdSliceContext(kbRoot, planArg string, allowExternal bool, format report.F
 	return 0
 }
 
-func cmdMergeDanger(kbRoot, bodyPath, base string, format report.Format, ci bool) int {
+func cmdMergeDanger(kbRoot, bodyPath, base string, requireRollbackNote bool, format report.Format, ci bool) int {
 	if bodyPath == "" {
 		fmt.Fprintln(os.Stderr, "pylon: merge-danger requires --body <file|->")
 		return 2
 	}
-	findings, err := rules.MergeDanger(kbRoot, rules.MergeDangerOptions{Body: bodyPath, Base: base})
+	findings, err := rules.MergeDanger(kbRoot, rules.MergeDangerOptions{Body: bodyPath, Base: base, RequireRollbackNote: requireRollbackNote})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: merge-danger: %v\n", err)
 		return 2
@@ -1325,7 +1332,32 @@ func cmdInstall(kbRoot string, force bool) int {
 // generatesManifest loads the KB config and asks whether the gates
 // maintain the named manifest; an unreadable config falls back to
 // generation on, matching the pre-toggle behavior.
-func cmdSelfUpdate(kbRoot, from string, force, dryRun bool) int {
+func cmdSelfUpdate(kbRoot, from string, force, dryRun, rollback bool) int {
+	if rollback {
+		res, err := install.SelfUpdateRollback(kbRoot, dryRun)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "pylon self-update --rollback: %v\n", err)
+			return 2
+		}
+		label := "rollback"
+		if dryRun {
+			label = "rollback plan"
+		}
+		fmt.Printf("self-update %s: version %s (from %s)\n", label, res.Version, res.BackupDir)
+		for _, rel := range res.Restored {
+			fmt.Printf("  restored %s\n", rel)
+		}
+		for _, rel := range res.Removed {
+			fmt.Printf("  removed  %s\n", rel)
+		}
+		if res.BinaryRestored {
+			fmt.Printf("  binary   %s restored\n", res.BinaryPath)
+		}
+		if dryRun {
+			fmt.Printf("  dry run: nothing written\n")
+		}
+		return 0
+	}
 	if from == "" {
 		fmt.Fprintln(os.Stderr, "pylon: self-update requires --from <staged-release-dir>")
 		return 2

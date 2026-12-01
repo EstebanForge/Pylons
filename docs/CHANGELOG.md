@@ -12,6 +12,9 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-01
 
+- Self-update rollback (`pylon self-update --rollback [--dry-run]`): `self-update` now writes a SHA-256 `backup.json` manifest (including the previous binary and newly added file list) under `_pylons-backup/`, and `--rollback` verifies hashes, restores backed-up files and the previous binary, deletes files added by the update, and fails closed (exit 2) when no valid backup exists.
+- Merge-danger rollback note: `pylon review merge-danger` now supports `--require-rollback-note` (and `require_rollback_note: true` in `manifests/pylons.yaml`) to require a non-empty `Rollback:` or `Recovery:` line at a line start for `one-way` doors (`PYLON047`).
+
 - Enforced convention and quirk guard pointers (`PYLON077`, `PYLON078`): conventions with `status: enforced` require resolving `enforced_by:` `repo://` file pointers (`PYLON077`, registered in `pylons/templates/convention.md` and `manifests/vocabulary.json`); active quirks older than 30 days with `guard: test` or `guard: lint-rule` require a resolving `guardrail:` or `verified_by:` file/symbol pointer, and `guard: convention` requires a resolving `pylon://conventions/` link (`PYLON078`).
 - Proof-coverage ratchet (`PYLON079`): `pylon review ratchet` computes deterministic proof-coverage ratios (`proven_contracts`, `proven_machines`, `formal_proofs`) in `manifests/ratchet.json`, and `min_proof_coverage` in `manifests/pylons.yaml` enforces a `FORCED` floor (`PYLON079`) when coverage drops below it.
 - Unified check pipeline (`rules.Evaluate`): consolidated `pylon lint`, `gate pre-commit`, `gate pre-push`, and `pylon review history` onto one shared evaluation pipeline for config loading, exclude filtering, baseline application, and remediation.
