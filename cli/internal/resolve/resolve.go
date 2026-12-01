@@ -28,6 +28,8 @@ const (
 	KindCLI    Kind = "cli"
 	KindEvent  Kind = "event"
 	KindSchema Kind = "schema"
+	KindTLA    Kind = "tla"
+	KindLean   Kind = "lean"
 )
 
 // Verdict is the deterministic resolution result for one contract entry.
@@ -73,6 +75,8 @@ var coreKindDocs = []CoreKindDoc{
 	{"cli", "command subcommand"},
 	{"event", "event.name"},
 	{"schema", "ModelOrTableName"},
+	{"tla", "path/Spec.tla::InvariantName"},
+	{"lean", "path/Proof.lean::theorem_name"},
 }
 
 // CoreKindDocs returns the built-in contract kinds with their id-form
@@ -117,6 +121,8 @@ func NewRegistryWithOptions(opts RegistryOptions) *Registry {
 			KindCLI:    resolveCLI,
 			KindEvent:  resolveEvent,
 			KindSchema: resolveSchema,
+			KindTLA:    resolveTLA,
+			KindLean:   resolveLean,
 		},
 	}
 	for _, name := range opts.Extensions {
@@ -458,6 +464,41 @@ func containsSymbol(data []byte, sym string) bool {
 // uses, exported so staleness can prove history with the same rule
 // that proves the present.
 func SymbolPresent(data []byte, sym string) bool { return containsSymbol(data, sym) }
+
+func resolveTLA(projectRoot, ref string, kind Kind, id string) Verdict {
+	return resolveFormalRef(projectRoot, ref, kind, id, ".tla", func(sym string) string {
+		return `(?m)^[ \t]*(?:(?:THEOREM|LEMMA|COROLLARY)[ \t]+)?` + regexp.QuoteMeta(sym) + `[ \t]*(?:\([^)]*\))?[ \t]*==`
+	})
+}
+
+func resolveLean(projectRoot, ref string, kind Kind, id string) Verdict {
+	return resolveFormalRef(projectRoot, ref, kind, id, ".lean", func(sym string) string {
+		return `(?m)^[ \t]*(?:@\[[^\]]+\][ \t]*)*(?:(?:private|protected|noncomputable|partial|unsafe)[ \t]+)*(?:theorem|lemma|def|abbrev|inductive|structure|axiom|opaque|class)[ \t]+` + regexp.QuoteMeta(sym) + `\b`
+	})
+}
+
+func resolveFormalRef(projectRoot, ref string, kind Kind, id, wantExt string, patternFn func(string) string) Verdict {
+	filePart, sym, ok := strings.Cut(id, "::")
+	if !ok || filePart == "" || sym == "" {
+		return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "expected <file>::<name>"}
+	}
+	rel, ok := stripRepoPrefix(filePart)
+	if !ok {
+		return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "invalid file path"}
+	}
+	if !strings.HasSuffix(strings.ToLower(rel), wantExt) {
+		return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "expected " + wantExt + " file"}
+	}
+	data, ok := ReadProjectFile(projectRoot, ref, rel)
+	if !ok {
+		return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "file not found"}
+	}
+	re, err := regexp.Compile(patternFn(sym))
+	if err != nil || !re.Match(data) {
+		return Verdict{Kind: kind, ID: id, Resolved: false, Detail: "formal symbol not found in file"}
+	}
+	return Verdict{Kind: kind, ID: id, Resolved: true, Detail: rel}
+}
 
 func isWordByte(b byte) bool {
 	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')

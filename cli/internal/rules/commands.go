@@ -32,6 +32,11 @@ var updatedLineRe = regexp.MustCompile(`(?m)^(updated:[ \t]*)(?:"[^"\n]+"|'[^'\n
 
 // CheckPlanContract validates all contract entries, falsifiers, and test refs in a plan document.
 func CheckPlanContract(kbRoot, planArg string, allowExternal bool) ([]report.Finding, error) {
+	return CheckPlanContractWithOptions(kbRoot, planArg, allowExternal, false)
+}
+
+// CheckPlanContractWithOptions validates plan contracts with optional strict-proof promotion.
+func CheckPlanContractWithOptions(kbRoot, planArg string, allowExternal, strictProofs bool) ([]report.Finding, error) {
 	cfg, err := config.Load(kbRoot)
 	if err != nil {
 		return nil, err
@@ -55,6 +60,17 @@ func CheckPlanContract(kbRoot, planArg string, allowExternal bool) ([]report.Fin
 		return nil, fmt.Errorf("%s is not a valid plan document", rel)
 	}
 	findings := checkContracts(kbRoot, rel, content, cfg, allowExternal)
+	strict := strictProofs || cfg.StrictProofs
+	if strict {
+		findings = append(findings, checkPlanEvidenceAndFalsifiers(kbRoot, rel, pf, cfg, LintOptions{
+			HasCode:       true,
+			AllowExternal: allowExternal,
+			StrictProofs:  true,
+		})...)
+		findings = append(findings, checkSlicePlan(pf, rel)...)
+		findings = append(findings, checkScenarioCoverage(pf, rel)...)
+		promoteStrictProofFindings(findings)
+	}
 	return findings, nil
 }
 

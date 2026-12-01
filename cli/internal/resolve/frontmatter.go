@@ -103,7 +103,8 @@ type MachineDecl struct {
 	PersistedKey string `yaml:"persisted_key"`
 	// VerifiedBy points at the table tests proving purity and
 	// throw-on-invalid in the mapped repo's QA suite.
-	VerifiedBy StringOrList `yaml:"verified_by"`
+	VerifiedBy  StringOrList `yaml:"verified_by"`
+	FalsifiedBy StringOrList `yaml:"falsified_by"`
 }
 
 // TransitionDecl is one declared (from, event, to) triple.

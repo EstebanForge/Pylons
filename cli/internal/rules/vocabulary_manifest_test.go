@@ -135,6 +135,46 @@ func TestBuildVocabularyManifestMirrorsCompiledTables(t *testing.T) {
 	if string(data) != string(again) {
 		t.Error("BuildVocabularyManifest is not byte-stable across calls")
 	}
+
+	transitions, ok := got["transitions"].(map[string]any)
+	if !ok {
+		t.Fatalf("transitions missing from vocabulary manifest")
+	}
+	if len(transitions) != len(allowedStatuses) {
+		t.Fatalf("transitions zones: got %d, want %d", len(transitions), len(allowedStatuses))
+	}
+	for zone, allowed := range allowedStatuses {
+		zoneEdges, ok := transitions[zone].(map[string]any)
+		if !ok {
+			t.Fatalf("transitions[%s] missing or not an object", zone)
+		}
+		if len(zoneEdges) != len(allowed) {
+			t.Errorf("transitions[%s] keys = %d, want %d", zone, len(zoneEdges), len(allowed))
+		}
+		for _, statusName := range allowed {
+			rawTargets, exists := zoneEdges[statusName]
+			if !exists {
+				t.Errorf("transitions[%s][%s] missing", zone, statusName)
+				continue
+			}
+			targets, ok := rawTargets.([]any)
+			if !ok {
+				t.Errorf("transitions[%s][%s] is not an array", zone, statusName)
+				continue
+			}
+			for _, tgt := range targets {
+				tgtStr, _ := tgt.(string)
+				if !slices.Contains(allowed, tgtStr) {
+					t.Errorf("transitions[%s][%s] names unknown status %q", zone, statusName, tgtStr)
+				}
+			}
+		}
+		for from := range zoneEdges {
+			if !slices.Contains(allowed, from) {
+				t.Errorf("transitions[%s] has unknown source status %q", zone, from)
+			}
+		}
+	}
 }
 
 func TestCoreKindsMatchRegistry(t *testing.T) {

@@ -249,6 +249,57 @@ func TestGateSurfaceFlagPath(t *testing.T) {
 	}
 }
 
+func TestReviewHistoryCLI(t *testing.T) {
+	dir := t.TempDir()
+	mustWrite := func(rel, body string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("manifests/pylons.yaml", "version: 1\n")
+	mustWrite("decisions/ADR-0001-choice.md", "---\ntitle: \"Choice\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose X.\n")
+
+	gitRun := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	gitRun("init", "-b", "main")
+	gitRun("config", "user.email", "t@example.com")
+	gitRun("config", "user.name", "t")
+	gitRun("add", "-Af", ".")
+	gitRun("commit", "-qm", "base")
+
+	mustWrite("decisions/ADR-0001-choice.md", "---\ntitle: \"Choice\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose Y.\n")
+	gitRun("add", "decisions/ADR-0001-choice.md")
+
+	if code := run([]string{"gate", "pre-commit", "--pylons", dir}); code != 1 {
+		t.Fatalf("gate pre-commit on in-place accepted decision edit must exit 1, got %d", code)
+	}
+	gitRun("commit", "--no-verify", "-qm", "edit decision")
+
+	if code := run([]string{"review", "history", "--base", "HEAD~1", "--pylons", dir}); code != 1 {
+		t.Fatalf("review history over edited accepted decision must exit 1, got %d", code)
+	}
+	if code := run([]string{"review", "history", "--base", "HEAD", "--pylons", dir}); code != 0 {
+		t.Fatalf("review history over clean diff must exit 0, got %d", code)
+	}
+	if code := run([]string{"review", "history", "--base", "no-such-ref", "--pylons", dir}); code != 0 {
+		t.Fatalf("an unreadable base must stay advisory at exit 0, got %d", code)
+	}
+	if code := run([]string{"review", "history", "--base", "no-such-ref", "--ci", "--pylons", dir}); code != 1 {
+		t.Fatalf("under --ci an unreadable base must fail the run, got %d", code)
+	}
+}
+
 func TestLintBaselineBannerNeverPollutesJSON(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "manifests"), 0o755); err != nil {

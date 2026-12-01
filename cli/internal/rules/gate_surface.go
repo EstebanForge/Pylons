@@ -29,6 +29,8 @@ var gateSurfaces = []string{
 
 const gateHooksPrefix = ".githooks/"
 
+const gateGitHubPrefix = ".github/"
+
 // templates/ is the declared frontmatter schema (TemplateKeys derives
 // from it), so a diff touching it changes what the checker accepts.
 const gateTemplatesPrefix = "templates/"
@@ -59,7 +61,7 @@ func GateSurface(kbRoot, base string) []report.Finding {
 	changed := changedPaths(string(out))
 	var touched []string
 	for _, p := range changed {
-		if slices.Contains(gateSurfaces, p) || strings.HasPrefix(p, gateHooksPrefix) || strings.HasPrefix(p, gateTemplatesPrefix) {
+		if slices.Contains(gateSurfaces, p) || strings.HasPrefix(p, gateHooksPrefix) || strings.HasPrefix(p, gateTemplatesPrefix) || strings.HasPrefix(p, gateGitHubPrefix) {
 			touched = append(touched, p)
 		}
 	}

@@ -29,7 +29,8 @@ type LintOptions struct {
 	AllowExternal bool
 	// Parity runs the opt-in declared-vs-code set checks on top of the
 	// standard pass.
-	Parity bool
+	Parity       bool
+	StrictProofs bool
 }
 
 var (
@@ -203,10 +204,102 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	if opts.HasCode {
 		findings = append(findings, lintImportBoundaries(kbRoot, cfg, changedSet)...)
 	}
+	if opts.HasCode {
+		findings = append(findings, scanMachineFormalProofs(kbRoot, cfg, docs, opts.AllowExternal)...)
+	}
 	if opts.Parity && opts.HasCode {
 		findings = append(findings, lintParity(kbRoot, cfg, opts.AllowExternal)...)
 	}
+	if opts.StrictProofs || cfg.StrictProofs {
+		findings = append(findings, scanMachineStrictProofs(docs)...)
+		promoteStrictProofFindings(findings)
+	}
 	return findings
+}
+
+func promoteStrictProofFindings(findings []report.Finding) {
+	for i := range findings {
+		switch findings[i].RuleID {
+		case "PYLON040", "PYLON045", "PYLON046":
+			findings[i].Grade = report.GradeForced
+			findings[i].Severity = "error"
+		}
+	}
+}
+
+func scanMachineStrictProofs(docs []corpusDoc) []report.Finding {
+	var out []report.Finding
+	for _, d := range docs {
+		if d.meta.Type != "domain-entity" || len(d.meta.Machines) == 0 {
+			continue
+		}
+		for _, m := range d.meta.Machines {
+			if len(m.VerifiedBy) == 0 && len(m.FalsifiedBy) == 0 {
+				out = append(out, errFinding("PYLON040", d.rel, 1,
+					"machine "+m.Machine+" carries no verified_by: or falsified_by: proof pointer"))
+			}
+		}
+	}
+	return out
+}
+
+func scanMachineFormalProofs(kbRoot string, cfg config.Config, docs []corpusDoc, allowExternal bool) []report.Finding {
+	var out []report.Finding
+	extDir := filepath.Join(kbRoot, "extensions")
+	for _, d := range docs {
+		if d.meta.Type != "domain-entity" || len(d.meta.Machines) == 0 {
+			continue
+		}
+		for _, m := range d.meta.Machines {
+			for _, field := range []struct {
+				name string
+				vals resolve.StringOrList
+			}{
+				{"verified_by", m.VerifiedBy},
+				{"falsified_by", m.FalsifiedBy},
+			} {
+				for _, ref := range field.vals {
+					kind, isFormal := formalProofKind(ref)
+					if !isFormal {
+						continue
+					}
+					_, projRoot, exts, baseRef, _ := resolveProjectTarget(kbRoot, ref, d.meta.Components, cfg)
+					if projRoot == "" {
+						out = append(out, errFinding("PYLON035", d.rel, 1,
+							"machine "+m.Machine+": "+field.name+" target did not resolve: "+ref))
+						continue
+					}
+					reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{
+						Extensions:    exts,
+						ExtDir:        extDir,
+						Ref:           baseRef,
+						AllowExternal: allowExternal,
+					})
+					if v := reg.Resolve(projRoot, kind, ref); !v.Resolved {
+						out = append(out, errFinding("PYLON035", d.rel, 1,
+							"machine "+m.Machine+": "+field.name+" target did not resolve: "+ref))
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func formalProofKind(ref string) (resolve.Kind, bool) {
+	filePart, _, ok := strings.Cut(strings.TrimSpace(ref), "::")
+	if !ok {
+		return "", false
+	}
+	low := strings.ToLower(filePart)
+	switch {
+	case strings.HasSuffix(low, ".tla"):
+		return resolve.KindTLA, true
+	case strings.HasSuffix(low, ".lean"):
+		return resolve.KindLean, true
+	default:
+		return "", false
+	}
 }
 
 // maxDocBytes caps one corpus read; a runaway doc cannot exhaust memory.

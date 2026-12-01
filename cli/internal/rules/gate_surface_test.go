@@ -298,6 +298,22 @@ func TestGateSurfaceFlagsSubdirectoryLedger(t *testing.T) {
 	}
 }
 
+func TestGateSurfaceFlagsGitHubWorkflow(t *testing.T) {
+	kb, base := gateKB(t)
+	mustWrite(t, filepath.Join(kb, ".github/workflows/pylon.yml"), "name: pylon\n")
+	if out, err := exec.Command("git", "-C", kb, "add", "-Af", ".").CombinedOutput(); err != nil {
+		t.Fatalf("add: %v: %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", kb, "commit", "-qm", "edit workflow").CombinedOutput(); err != nil {
+		t.Fatalf("commit: %v: %s", err, out)
+	}
+	fs := GateSurface(kb, base)
+	found := findingRules(fs)
+	if len(found) != 1 || found[0] != "PYLON062 .github/workflows/pylon.yml" {
+		t.Fatalf("expected PYLON062 on .github/workflows/pylon.yml, got %v", found)
+	}
+}
+
 func TestMergeDangerMarkerReadsTheCodeRepo(t *testing.T) {
 	// The ledger is not a git repo; the code repo is. The marker
 	// proof must read the code repo's history, so an unmarked diff

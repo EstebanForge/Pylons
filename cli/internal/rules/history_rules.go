@@ -1,0 +1,240 @@
+// Copyright 2026 EstebanForge <esteban at attitude dot cl>
+// SPDX-License-Identifier: Apache-2.0
+
+package rules
+
+import (
+	"bytes"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/estebanforge/pylons/cli/internal/report"
+	"github.com/estebanforge/pylons/cli/internal/resolve"
+	"gopkg.in/yaml.v3"
+)
+
+type historyDiffEntry struct {
+	status  string
+	oldPath string
+	newPath string
+}
+
+// HistoryRulesIndex evaluates history-aware rules between HEAD and the
+// git index so unstaged working-tree edits (such as lint --fix) are ignored.
+func HistoryRulesIndex(kbRoot string) []report.Finding {
+	if _, err := resolve.GitRun(kbRoot, nil, "rev-parse", "--verify", "HEAD"); err != nil {
+		// Unborn HEAD has no prior state to compare against.
+		return nil
+	}
+	out, err := resolve.GitRun(kbRoot, nil, "diff", "--cached", "--name-status", "-z", "-M", "--relative")
+	if err != nil {
+		return []report.Finding{errFinding("PYLON001", "manifests/pylons.yaml", 1,
+			"history rules failed to inspect staged index: "+err.Error())}
+	}
+	entries := parseNameStatusZ(out)
+	return evaluateHistoryEntries(
+		entries,
+		func(rel string) (string, error) { return gitBlobText(kbRoot, "HEAD:./"+rel) },
+		func(rel string) (string, error) { return gitBlobText(kbRoot, ":./"+rel) },
+	)
+}
+
+// HistoryRulesRange evaluates history-aware rules between base and HEAD
+// for CI checks.
+func HistoryRulesRange(kbRoot, base string) []report.Finding {
+	if strings.TrimSpace(base) == "" {
+		base = "origin/main"
+	}
+	if _, err := resolve.GitRun(kbRoot, nil, "rev-parse", "--verify", base); err != nil {
+		return []report.Finding{advisoryFinding("PYLON063", "manifests/pylons.yaml", 1,
+			"the history check could not run: base "+base+" is unreadable; pin --base to a reachable ref")}
+	}
+	out, err := resolve.GitRun(kbRoot, nil, "diff", "--name-status", "-z", "-M", "--relative", base+"...HEAD")
+	if err != nil {
+		return []report.Finding{errFinding("PYLON001", "manifests/pylons.yaml", 1,
+			"history rules failed to inspect range "+base+"...HEAD: "+err.Error())}
+	}
+	entries := parseNameStatusZ(out)
+	return evaluateHistoryEntries(
+		entries,
+		func(rel string) (string, error) { return gitBlobText(kbRoot, base+":./"+rel) },
+		func(rel string) (string, error) { return gitBlobText(kbRoot, "HEAD:./"+rel) },
+	)
+}
+
+func gitBlobText(kbRoot, spec string) (string, error) {
+	out, err := resolve.GitRun(kbRoot, nil, "show", spec)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+func parseNameStatusZ(raw []byte) []historyDiffEntry {
+	parts := bytes.Split(raw, []byte{0})
+	var entries []historyDiffEntry
+	for i := 0; i < len(parts); i++ {
+		status := string(parts[i])
+		if status == "" {
+			continue
+		}
+		if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+			if i+2 >= len(parts) {
+				break
+			}
+			entries = append(entries, historyDiffEntry{
+				status:  status,
+				oldPath: filepath.ToSlash(string(parts[i+1])),
+				newPath: filepath.ToSlash(string(parts[i+2])),
+			})
+			i += 2
+			continue
+		}
+		if i+1 >= len(parts) {
+			break
+		}
+		p := filepath.ToSlash(string(parts[i+1]))
+		entries = append(entries, historyDiffEntry{
+			status:  status,
+			oldPath: p,
+			newPath: p,
+		})
+		i++
+	}
+	return entries
+}
+
+func isHistoryTrackedMarkdown(rel string) bool {
+	if !strings.HasSuffix(rel, ".md") || strings.HasPrefix(rel, "templates/") {
+		return false
+	}
+	base := filepath.Base(rel)
+	if base == "README.md" || base == "AGENTS.md" {
+		return false
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.HasPrefix(seg, "_") {
+			return false
+		}
+	}
+	return true
+}
+
+func evaluateHistoryEntries(entries []historyDiffEntry, readOld, readNew func(string) (string, error)) []report.Finding {
+	var findings []report.Finding
+	for _, e := range entries {
+		if e.status == "A" || strings.HasPrefix(e.status, "C") {
+			continue
+		}
+		if !isHistoryTrackedMarkdown(e.oldPath) {
+			continue
+		}
+		oldContent, err := readOld(e.oldPath)
+		if err != nil {
+			findings = append(findings, errFinding("PYLON001", e.oldPath, 1,
+				"history rules failed to read prior revision: "+err.Error()))
+			continue
+		}
+		var oldMeta resolve.DocMeta
+		okOld := resolve.ParseDocMeta(oldContent, &oldMeta)
+		oldZone, _, _ := strings.Cut(e.oldPath, "/")
+
+		if e.status == "D" {
+			if okOld && oldZone == "decisions" && oldMeta.Status == "accepted" {
+				findings = append(findings, errFinding("PYLON074", e.oldPath, 1,
+					"accepted decision was deleted or heavily rewritten; supersede instead"))
+			}
+			if oldZone == "quirks" {
+				findings = append(findings, errFinding("PYLON075", e.oldPath, 1,
+					"quirk was deleted; quirks are append-only"))
+			}
+			continue
+		}
+
+		if e.status != "M" && !strings.HasPrefix(e.status, "R") {
+			continue
+		}
+		if !isHistoryTrackedMarkdown(e.newPath) {
+			continue
+		}
+		newContent, err := readNew(e.newPath)
+		if err != nil {
+			findings = append(findings, errFinding("PYLON001", e.newPath, 1,
+				"history rules failed to read staged/current revision: "+err.Error()))
+			continue
+		}
+		var newMeta resolve.DocMeta
+		okNew := resolve.ParseDocMeta(newContent, &newMeta)
+		newZone, _, _ := strings.Cut(e.newPath, "/")
+
+		if okOld && oldZone == "decisions" && oldMeta.Status == "accepted" {
+			if !decisionEditAllowed(e.oldPath, e.newPath, oldContent, newContent) {
+				findings = append(findings, errFinding("PYLON074", e.newPath, 1,
+					"accepted decision was edited in place; only status, updated, and archive location may change"))
+			}
+		}
+
+		if oldZone == "quirks" && !quirkAppendOnly(oldContent, newContent) {
+			findings = append(findings, errFinding("PYLON075", e.newPath, 1,
+				"quirk body was rewritten or truncated; quirks are append-only"))
+		}
+
+		if okOld && okNew && oldZone == newZone && oldMeta.Status != "" && newMeta.Status != "" && oldMeta.Status != newMeta.Status {
+			if zoneEdges, known := statusTransitions[newZone]; known {
+				if !slices.Contains(zoneEdges[oldMeta.Status], newMeta.Status) {
+					findings = append(findings, errFinding("PYLON076", e.newPath, 1,
+						"invalid status transition "+oldMeta.Status+" -> "+newMeta.Status+" for "+newZone+"/"))
+				}
+			}
+		}
+	}
+	return findings
+}
+
+func decisionEditAllowed(oldPath, newPath, oldContent, newContent string) bool {
+	if oldPath != newPath && !strings.HasPrefix(newPath, "decisions/archive/") {
+		return false
+	}
+	oldBody := strings.TrimRight(resolve.WithoutFrontMatter(oldContent), "\r\n")
+	newBody := strings.TrimRight(resolve.WithoutFrontMatter(newContent), "\r\n")
+	if oldBody != newBody {
+		return false
+	}
+	oldMap, okOld := parseRawFrontMatterMap(oldContent)
+	newMap, okNew := parseRawFrontMatterMap(newContent)
+	if !okOld || !okNew {
+		return false
+	}
+	delete(oldMap, "status")
+	delete(oldMap, "updated")
+	delete(newMap, "status")
+	delete(newMap, "updated")
+	return reflect.DeepEqual(oldMap, newMap)
+}
+
+func parseRawFrontMatterMap(content string) (map[string]any, bool) {
+	inner := resolve.ExtractFrontMatter(content)
+	if inner == "" {
+		return nil, false
+	}
+	m := map[string]any{}
+	if err := yaml.Unmarshal([]byte(inner), &m); err != nil {
+		return nil, false
+	}
+	return m, true
+}
+
+func quirkAppendOnly(oldContent, newContent string) bool {
+	oldTrim := strings.TrimRight(resolve.WithoutFrontMatter(oldContent), " \t\r\n")
+	newTrim := strings.TrimRight(resolve.WithoutFrontMatter(newContent), " \t\r\n")
+	if !strings.HasPrefix(newTrim, oldTrim) {
+		return false
+	}
+	if oldTrim == "" || len(newTrim) == len(oldTrim) {
+		return true
+	}
+	next := newTrim[len(oldTrim)]
+	return next == '\n' || next == '\r'
+}

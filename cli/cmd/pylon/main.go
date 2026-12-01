@@ -34,8 +34,9 @@ const usage = `pylon validates and queries a Pylons pylon: the plain-text map of
 
 Usage:
   pylon --version
-  pylon lint             [--changed] [--doc-only] [--fix] [--parity] [--update-baseline] [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
-  pylon contract <plan>  [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
+  pylon lint             [--changed] [--doc-only] [--fix] [--parity] [--strict-proofs] [--update-baseline] [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
+  pylon contract <plan>  [--strict-proofs] [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
+  pylon machine export <entity> --format tla [--out <path>] [--pylons <path>]
   pylon check <paths...> [--plan <plan>] [--stop-block] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon brief            [--budget <lines>] [--format=human|json] [--json] [--pylons <path>]
   pylon import <file.md>... [--type <t>] [--name <kebab>] [--profile okf] [--write] [--pylons <path>]
@@ -54,6 +55,7 @@ Usage:
   pylon review merge-danger --body <file|-> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review release-surface --pinned-releases <dir> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review gate-surface [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
+  pylon review history [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review annotations --from <file|-> [--path-prefix <p>] [--format=human|json] [--json] [--pylons <path>]
   pylon review retro --findings <file|-> [--window <period>] [--min <n>] [--shape <s>] [--pylons <path>]
   pylon review utility [--prune] [--promote] [--pylons <path>]
@@ -169,6 +171,8 @@ func run(args []string) int {
 	importWrite := false
 	importName := ""
 	importProfile := ""
+	strictProofs := false
+	outPath := ""
 	var rest []string
 	var cmd string
 
@@ -226,6 +230,8 @@ func run(args []string) int {
 			sessionManifest = true
 		case arg == "--parity":
 			lintParity = true
+		case arg == "--strict-proofs":
+			strictProofs = true
 		case arg == "--update-baseline":
 			updateBaseline = true
 		case arg == "--dry-run":
@@ -236,7 +242,7 @@ func run(args []string) int {
 			syncDetached = true
 		case strings.HasPrefix(arg, "--format="):
 			format = report.Format(strings.TrimPrefix(arg, "--format="))
-		case arg == "--format" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command":
+		case arg == "--format" || arg == "--out" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command":
 			if i+1 >= len(args) {
 				fmt.Fprintf(os.Stderr, "pylon: flag %s requires a value\n", arg)
 				return 2
@@ -246,6 +252,8 @@ func run(args []string) int {
 			switch arg {
 			case "--format":
 				format = report.Format(val)
+			case "--out":
+				outPath = val
 			case "--pylons":
 				pylonsPath = val
 			case "--package":
@@ -436,6 +444,7 @@ func run(args []string) int {
 				ChangedOnly:   changed,
 				AllowExternal: allowExternal,
 				Parity:        lintParity,
+				StrictProofs:  strictProofs,
 			})
 			if err := rules.UpdateBaseline(kbRoot, findings); err != nil {
 				fmt.Fprintf(os.Stderr, "pylon: write baseline: %v\n", err)
@@ -450,6 +459,7 @@ func run(args []string) int {
 			ChangedOnly:   changed,
 			AllowExternal: allowExternal,
 			Parity:        lintParity,
+			StrictProofs:  strictProofs,
 		})
 		if accepted > 0 {
 			fmt.Fprintf(os.Stderr, "lint: %d finding(s) accepted by manifests/baseline.json\n", accepted)
@@ -464,12 +474,36 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, "pylon: contract requires <plan>")
 			return 2
 		}
-		findings, err := rules.CheckPlanContract(kbRoot, rest[0], allowExternal)
+		findings, err := rules.CheckPlanContractWithOptions(kbRoot, rest[0], allowExternal, strictProofs)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "pylon: contract: %v\n", err)
 			return 2
 		}
 		return renderFindings(findings, format, ci)
+
+	case "machine":
+		if len(rest) != 2 || rest[0] != "export" {
+			fmt.Fprintln(os.Stderr, "pylon: usage: pylon machine export <entity> --format tla [--out <path>]")
+			return 2
+		}
+		if format != "tla" && format != report.FormatHuman {
+			fmt.Fprintf(os.Stderr, "pylon: unsupported machine export format %q (expected tla)\n", format)
+			return 2
+		}
+		tlaOut, err := rules.ExportMachineTLA(kbRoot, rest[1])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "pylon: machine export: %v\n", err)
+			return 2
+		}
+		if outPath != "" {
+			if err := os.WriteFile(outPath, []byte(tlaOut), 0o644); err != nil {
+				fmt.Fprintf(os.Stderr, "pylon: machine export write: %v\n", err)
+				return 1
+			}
+			return 0
+		}
+		fmt.Print(tlaOut)
+		return 0
 
 	case "check":
 		if len(rest) == 0 {
@@ -615,7 +649,7 @@ func run(args []string) int {
 
 	case "review":
 		if len(rest) == 0 {
-			fmt.Fprintln(os.Stderr, "pylon: review requires subcommand: plan | postmortem | staleness | ratchet | rework | merge-danger | release-surface | gate-surface | annotations | retro")
+			fmt.Fprintln(os.Stderr, "pylon: review requires subcommand: plan | postmortem | staleness | ratchet | rework | merge-danger | release-surface | gate-surface | history | annotations | retro")
 			return 2
 		}
 		switch rest[0] {
@@ -672,6 +706,10 @@ func run(args []string) int {
 			return 0
 		case "gate-surface":
 			findings := rules.GateSurface(kbRoot, diffBase)
+			rules.Remediate(findings)
+			return renderFindings(findings, format, ci)
+		case "history":
+			findings := rules.HistoryRulesRange(kbRoot, diffBase)
 			rules.Remediate(findings)
 			return renderFindings(findings, format, ci)
 		default:

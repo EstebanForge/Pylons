@@ -16,27 +16,6 @@ All features, rules, and commands in Pylons and the `pylon` CLI must be 100% det
 
 Agreed 2026-11-23 and deferred. Nothing here is scheduled. Every gate runs on one clone, and git lets the client skip each one: `--no-verify`, `PYLON_HOOKS_OPTIONAL=1` with no binary, an unset `core.hooksPath`, and plumbing commits. The items below close what a local gate can close and add the server check for the rest. Each item carries its design, its tests, and its known limits, so work can start without new research. Code paths are left out on purpose; read the engine first. Dependencies sit under **Needs** and are the only ordering.
 
-#### server-boundary
-- **Problem**: Hooks do not travel with a push. Only a check on the server covers every local bypass.
-- **Design**: Ship a CI guide with three parts. An example workflow that downloads one pinned release binary with its checksum, clones in full, and runs `lint --ci`, `manifest --check`, `review gate-surface`, `review merge-danger`, and `review ratchet`. A ruleset JSON that the maintainer applies by hand: pull request required, status checks required in strict mode with one pinned source app, force pushes blocked, deletions restricted. A CODEOWNERS example that covers the gate surfaces.
-- **Guard**: Add `.github/` to the surfaces that the gate-surface rule protects. Today a change can edit the workflow that judges it.
-- **Rules**: CI never builds `pylon` from the tree under review; that lets a change rewrite the checker. The agent identity stays out of the ruleset bypass list. `--ci` fails on every finding, `ADVISORY` included; choose once between `--ci` and the ratchet for the pull request gate.
-- **Tests**: The gate-surface rule fails first on a workflow file change.
-- **False blocks**: A full clone costs time on large repositories. Accept it.
-- **Not in scope**: A `pylon ruleset` command. It adds network calls and hosted state to an offline engine.
-- **Known limits**: GitHub.com has no receive hook. Rulesets have no commit-message rule.
-- **Needs**: Nothing. Build it first.
-
-#### history-aware-rules
-- **Problem**: Two ledger rules exist as prose only: an accepted decision is immutable, and a quirk is append-only. State-based lint cannot see an in-place edit or an illegal status change.
-- **Design**: A history pass over staged documents that compares the `HEAD` blob with the index blob, on the pattern of the gate-surface rule. Three `FORCED` rules with the next free IDs: a decision edited in place (only `status`, `updated`, and the archive location may change), a quirk body that is not append-only, and a status change outside a declared edge.
-- **Vocabulary**: Add a `transitions` key to `manifests/vocabulary.json` beside each status set. A test proves that every edge names statuses from that set.
-- **Baseline**: The new rules never enter the baseline. An in-place edit is an event, not standing debt.
-- **Where it runs**: Commit gate on the index. CI on `base...HEAD`.
-- **Edge cases**: A staged delete of an accepted decision is a violation; deletes sit outside the staged filter today. A rename with a heavy edit shows as a delete plus an add and must fail closed. An `updated:` bump is allowed with a status change. `lint --fix` renames without staging, so the pass reads the index only.
-- **Accepted cost**: A typo in an accepted decision needs a superseding decision. That is the documented rule.
-- **Needs**: The bypass corpus.
-
 #### code-repo-gate
 - **Problem**: A mapped code repository has no gate of its own. `pylon check` is advice that a session can skip, and the pylon lives in another repository.
 - **Design, CI**: Run `pylon check` over the changed paths of a pull request in the code repository, with the ledger beside it. This path cannot be skipped.
@@ -61,13 +40,6 @@ Agreed 2026-11-26 and deferred. Nothing here is scheduled. These items extend st
 - **Design**: Extend `PYLON028` (or add a companion `FORCED` rule) so `guard: test` and `guard: lint-rule` require a non-empty `guardrail:` (or `verified_by:`) pointer that resolves against tracked project sources via the `file` or `symbol` contract resolver. Require `guard: convention` to resolve a `pylon://conventions/` target. Keep `guard: accepted-risk` pointer-free, with an optional `links:` entry to an accepted decision. Update `manifests/rules.json` and `manifests/vocabulary.json` if new keys or rules are added.
 - **Tests**: Fail first on an active quirk over 30 days old with `guard: test` and an empty or dead pointer, and on `guard: convention` without a resolving convention link. Pass when the pointer resolves or `guard: accepted-risk` is set.
 - **Not in scope**: Running the referenced test or lint rule from `pylon`. The code repository CI runs it.
-- **Needs**: Nothing.
-
-#### strict-contract-proof
-- **Problem**: `PYLON040` (`contract_unproven`), `PYLON045` (`slice_incomplete`), and `PYLON046` (`contract_no_scenario`) are advisory-only. Teams cannot block merges when `machines:` transitions or `contract.stable` surfaces ship without `verified_by:` or `falsified_by:` pointers, or when a `slice: true` plan lacks scenario coverage.
-- **Design**: Add `strict_proofs: true|false` (default `false`) in `manifests/pylons.yaml` and a `--strict-proofs` flag on `pylon lint` and `pylon contract`. When enabled, promote `PYLON040` on `machines:` and `contract.stable` entries, and `PYLON045`/`PYLON046` on accepted or in-progress `slice: true` plans, from `ADVISORY` to `FORCED` (exit 1). Keep default `false` so existing ledgers do not break on upgrade.
-- **Tests**: Fail first with exit 1 when `strict_proofs` is enabled and a `contract.stable` or `machines:` entry lacks `verified_by:`/`falsified_by:`, or when a `slice: true` plan misses a behavior/test contract or covering scenario. Pass with exit 0 when disabled or when all pointers resolve via `PYLON035`.
-- **Not in scope**: Executing mapped repository test suites or parsing test assertions.
 - **Needs**: Nothing.
 
 #### contract-assumptions
@@ -124,14 +96,6 @@ Agreed 2026-11-27 and deferred. Nothing here is scheduled. These items extend th
 ### verification-and-engine-hardening
 
 Agreed 2026-12-01 and deferred. Nothing here is scheduled. These items strengthen Pylons' static verification guarantees and internal engine reliability without breaking its zero-model-call, zero-network, single-binary spine. They complement `strict-contract-proof`, `contract-assumptions`, `ledger-trend-export`, and `object-in-transit` above. Code paths are left out on purpose; read the engine first.
-
-#### formal-proof-contracts
-- **Problem**: `verified_by:` and `falsified_by:` currently target code files, symbols, and tests. Teams using formal methods (TLA+ for concurrency/protocols, Lean for arithmetic/invariants) cannot bind a `machines:` lifecycle or `contract.stable` surface to a formal spec or theorem, nor generate a starting TLA+ model from an existing `machines:` declaration.
-- **Design, resolvers**: Add `tla` and `lean` as first-class contract kinds (via built-in or `pylon-ext-tla` / `pylon-ext-lean` extension resolvers) that resolve `repo://path/Spec.tla::InvariantName` and `repo://path/Proof.lean::theorem_name` against tracked source files. When a `machines:` entry or `contract.stable` surface points to a `tla` or `lean` target, `pylon` fails `FORCED` if that module, invariant, or theorem is deleted, renamed, or moved.
-- **Design, export**: Add `pylon machine export <entity> --format tla` (read-only stdout or `--out`) to deterministically emit a TLA+ skeleton (`VARIABLES state`, `Init`, `Next`, `TypeOK` invariant) from any `machines:` declaration, giving every supported language (`go`, `rust`, `typescript`, `python`, `php`) a zero-boilerplate starting spec for TLC in repo CI.
-- **Tests**: Fail first when a `tla` or `lean` `verified_by:` target is renamed or deleted; pass when present. Table-test `machine export --format tla` for byte-stable output across repeated runs.
-- **Not in scope**: Running TLC, `elan`/`lake`, or any formal prover inside `pylon`. Repo CI runs the proofs; `pylon` verifies that the proof pointers and declared machines match the codebase.
-- **Needs**: Nothing; pairs with `strict-contract-proof` and `contract-assumptions`.
 
 #### proof-coverage-ratchet
 - **Problem**: `ratchet.json` tracks advisory debt counts, but teams have no deterministic metric for what share of `contract.stable` surfaces and `machines:` lifecycles actually carry resolving `verified_by:`/`falsified_by:` (or formal `tla`/`lean`) pointers.

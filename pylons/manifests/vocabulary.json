@@ -61,6 +61,136 @@
       "wontfix"
     ]
   },
+  "transitions": {
+    "proposals": {
+      "proposed": []
+    },
+    "plans": {
+      "proposed": [
+        "accepted",
+        "in-progress",
+        "abandoned"
+      ],
+      "accepted": [
+        "in-progress",
+        "paused",
+        "shipped",
+        "abandoned"
+      ],
+      "in-progress": [
+        "paused",
+        "shipped",
+        "abandoned"
+      ],
+      "paused": [
+        "in-progress",
+        "shipped",
+        "abandoned"
+      ],
+      "shipped": [],
+      "abandoned": []
+    },
+    "conventions": {
+      "proposed": [
+        "accepted",
+        "enforced",
+        "superseded"
+      ],
+      "accepted": [
+        "enforced",
+        "superseded"
+      ],
+      "enforced": [
+        "superseded"
+      ],
+      "superseded": []
+    },
+    "decisions": {
+      "proposed": [
+        "accepted",
+        "superseded",
+        "deprecated"
+      ],
+      "accepted": [
+        "superseded",
+        "deprecated"
+      ],
+      "superseded": [],
+      "deprecated": []
+    },
+    "investigations": {
+      "active": [
+        "resolved",
+        "abandoned",
+        "superseded",
+        "withdrawn",
+        "retired"
+      ],
+      "resolved": [
+        "superseded",
+        "retired"
+      ],
+      "abandoned": [],
+      "superseded": [],
+      "withdrawn": [],
+      "retired": []
+    },
+    "packages": {
+      "active": [
+        "deprecated",
+        "retired"
+      ],
+      "deprecated": [
+        "retired"
+      ],
+      "retired": []
+    },
+    "references": {
+      "active": [
+        "superseded",
+        "retired"
+      ],
+      "superseded": [],
+      "retired": []
+    },
+    "quirks": {
+      "active": []
+    },
+    "domain": {
+      "proposed": [
+        "accepted",
+        "changed"
+      ],
+      "accepted": [
+        "changed"
+      ],
+      "changed": [
+        "accepted"
+      ]
+    },
+    "tickets": {
+      "open": [
+        "in-progress",
+        "blocked",
+        "done",
+        "wontfix"
+      ],
+      "in-progress": [
+        "open",
+        "blocked",
+        "done",
+        "wontfix"
+      ],
+      "blocked": [
+        "open",
+        "in-progress",
+        "done",
+        "wontfix"
+      ],
+      "done": [],
+      "wontfix": []
+    }
+  },
   "contract_kinds": {
     "file": "repo://<alias>/path/to/file or path/to/file",
     "glob": "repo://<alias>/path/**/*.ext or path/**/*.ext",
@@ -68,7 +198,9 @@
     "route": "METHOD /path/pattern",
     "cli": "command subcommand",
     "event": "event.name",
-    "schema": "ModelOrTableName"
+    "schema": "ModelOrTableName",
+    "tla": "path/Spec.tla::InvariantName",
+    "lean": "path/Proof.lean::theorem_name"
   },
   "frontmatter_keys": {
     "audit": [

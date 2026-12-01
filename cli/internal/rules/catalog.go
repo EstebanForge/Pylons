@@ -89,6 +89,9 @@ var Catalog = map[string]RuleSpec{
 	"PYLON071": {ID: "PYLON071", Name: "stale_reference", Severity: "advisory", Description: "The doc names a code path or symbol that git history shows existed and the tree no longer has, so the doc documents something the code dropped.", FixHint: "Repoint the reference at the moved path or symbol, or archive the doc when nothing live matches it."},
 	"PYLON072": {ID: "PYLON072", Name: "terminal_state_has_outgoing", Severity: "error", Description: "A declared terminal state has outgoing transitions.", FixHint: "Remove outgoing transitions from the terminal state, or remove it from terminal:."},
 	"PYLON073": {ID: "PYLON073", Name: "object_in_transit", Severity: "error", Description: "Working tree or pushed ref does not match the staged index or HEAD that the gate checks.", FixHint: "Stage or stash unstaged edits before committing, and commit or stash tracked changes before pushing from the checked-out branch."},
+	"PYLON074": {ID: "PYLON074", Name: "decision_edited_in_place", Severity: "error", Description: "An accepted decision was edited in place or deleted; only status, updated, and archive location may change.", FixHint: "Restore the accepted decision and write a superseding decision instead."},
+	"PYLON075": {ID: "PYLON075", Name: "quirk_not_append_only", Severity: "error", Description: "A quirk body was rewritten or deleted instead of appended.", FixHint: "Restore existing quirk lines and append new observations at the end."},
+	"PYLON076": {ID: "PYLON076", Name: "invalid_status_transition", Severity: "error", Description: "Document status changed outside the declared transitions for its zone.", FixHint: "Use a valid status transition from manifests/vocabulary.json."},
 }
 
 // AllRules returns the sorted rule catalog.

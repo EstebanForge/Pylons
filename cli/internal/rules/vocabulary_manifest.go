@@ -67,6 +67,66 @@ type closedValueSet struct {
 // otherwise marshal alphabetically and churn the file on regen.
 var statusZoneOrder = []string{"proposals", "plans", "conventions", "decisions", "investigations", "packages", "references", "quirks", "domain", "tickets"}
 
+// statusTransitions declares allowed status changes within each zone.
+var statusTransitions = map[string]map[string][]string{
+	"proposals": {
+		"proposed": {},
+	},
+	"plans": {
+		"proposed":    {"accepted", "in-progress", "abandoned"},
+		"accepted":    {"in-progress", "paused", "shipped", "abandoned"},
+		"in-progress": {"paused", "shipped", "abandoned"},
+		"paused":      {"in-progress", "shipped", "abandoned"},
+		"shipped":     {},
+		"abandoned":   {},
+	},
+	"conventions": {
+		"proposed":   {"accepted", "enforced", "superseded"},
+		"accepted":   {"enforced", "superseded"},
+		"enforced":   {"superseded"},
+		"superseded": {},
+	},
+	"decisions": {
+		"proposed":   {"accepted", "superseded", "deprecated"},
+		"accepted":   {"superseded", "deprecated"},
+		"superseded": {},
+		"deprecated": {},
+	},
+	"investigations": {
+		"active":     {"resolved", "abandoned", "superseded", "withdrawn", "retired"},
+		"resolved":   {"superseded", "retired"},
+		"abandoned":  {},
+		"superseded": {},
+		"withdrawn":  {},
+		"retired":    {},
+	},
+	"packages": {
+		"active":     {"deprecated", "retired"},
+		"deprecated": {"retired"},
+		"retired":    {},
+	},
+	"references": {
+		"active":     {"superseded", "retired"},
+		"superseded": {},
+		"retired":    {},
+	},
+	"quirks": {
+		"active": {},
+	},
+	"domain": {
+		"proposed": {"accepted", "changed"},
+		"accepted": {"changed"},
+		"changed":  {"accepted"},
+	},
+	"tickets": {
+		"open":        {"in-progress", "blocked", "done", "wontfix"},
+		"in-progress": {"open", "blocked", "done", "wontfix"},
+		"blocked":     {"open", "in-progress", "done", "wontfix"},
+		"done":        {},
+		"wontfix":     {},
+	},
+}
+
 const (
 	vocabularyID          = "https://pylons.local/schemas/vocabulary.json"
 	vocabularyVersion     = 1
@@ -80,6 +140,7 @@ type vocabularyManifest struct {
 	Title           string              `json:"title"`
 	Description     string              `json:"description"`
 	Status          zoneStatusMap       `json:"status"`
+	Transitions     zoneTransitionMap   `json:"transitions"`
 	ContractKinds   kindIDForms         `json:"contract_kinds"`
 	FrontmatterKeys map[string][]string `json:"frontmatter_keys"`
 	ProtectedOwners ownerSeverityMap    `json:"protected_owners"`
@@ -91,6 +152,23 @@ type zoneStatusMap map[string][]string
 
 func (z zoneStatusMap) MarshalJSON() ([]byte, error) {
 	return marshalOrdered(map[string][]string(z), statusZoneOrder)
+}
+
+// zoneTransitionMap marshals zones in statusZoneOrder and source
+// statuses in allowedStatuses[zone] order.
+type zoneTransitionMap map[string]statusEdgeMap
+
+func (z zoneTransitionMap) MarshalJSON() ([]byte, error) {
+	return marshalOrdered(map[string]statusEdgeMap(z), statusZoneOrder)
+}
+
+type statusEdgeMap struct {
+	zone  string
+	edges map[string][]string
+}
+
+func (s statusEdgeMap) MarshalJSON() ([]byte, error) {
+	return marshalOrdered(s.edges, allowedStatuses[s.zone])
 }
 
 // kindIDForms marshals kinds in the resolver's canonical order.
@@ -203,12 +281,25 @@ func BuildVocabularyManifest() vocabularyManifest {
 	for zone, set := range allowedStatuses {
 		status[zone] = append([]string(nil), set...)
 	}
+	transitions := make(zoneTransitionMap, len(statusTransitions))
+	for zone, edges := range statusTransitions {
+		copied := make(map[string][]string, len(edges))
+		for from, targets := range edges {
+			if len(targets) == 0 {
+				copied[from] = []string{}
+			} else {
+				copied[from] = append([]string(nil), targets...)
+			}
+		}
+		transitions[zone] = statusEdgeMap{zone: zone, edges: copied}
+	}
 	return vocabularyManifest{
 		ID:              vocabularyID,
 		Version:         vocabularyVersion,
 		Title:           vocabularyTitle,
 		Description:     vocabularyDescription,
 		Status:          status,
+		Transitions:     transitions,
 		ContractKinds:   kindIDForms(resolve.CoreKindDocs()),
 		FrontmatterKeys: resolve.TemplateKeyRegistry(),
 		ProtectedOwners: ownerSeverityMap(protectedOwnerSeverities),

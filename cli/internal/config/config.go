@@ -32,13 +32,14 @@ var decisionPrefixRe = regexp.MustCompile(`^[A-Z]{1,4}$`)
 
 // Config holds the parsed pylons.yaml registry.
 type Config struct {
-	Version    int               `yaml:"version"`
-	Extensions []string          `yaml:"extensions"`
-	Protocols  map[string]string `yaml:"protocols"`
-	Parity     *ParityConfig     `yaml:"parity"`
-	Generate   *[]string         `yaml:"generate"`
-	Schemes    []string          `yaml:"schemes"`
-	Exclude    []string          `yaml:"exclude"`
+	Version      int               `yaml:"version"`
+	Extensions   []string          `yaml:"extensions"`
+	Protocols    map[string]string `yaml:"protocols"`
+	Parity       *ParityConfig     `yaml:"parity"`
+	Generate     *[]string         `yaml:"generate"`
+	Schemes      []string          `yaml:"schemes"`
+	Exclude      []string          `yaml:"exclude"`
+	StrictProofs bool              `yaml:"strict_proofs"`
 	// Receipts opts the ledger into the serve-time audit trail at
 	// _pylon/receipt.jsonl. Ledger-scoped: the trail exists no matter
 	// which machine served.

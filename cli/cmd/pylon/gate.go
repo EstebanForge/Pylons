@@ -117,6 +117,11 @@ func gatePreCommit(kbRoot string) int {
 			return 1
 		}
 	}
+	if historyFindings := dropExcluded(rules.HistoryRulesIndex(kbRoot), exclude); report.HasBlocking(historyFindings) {
+		renderHuman(historyFindings)
+		fmt.Fprintln(os.Stderr, "pylon: history-aware rule findings on staged docs; fix before committing")
+		return 1
+	}
 	if err := writeCommitStamp(kbRoot); err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: write commit gate stamp: %v\n", err)
 		return 1

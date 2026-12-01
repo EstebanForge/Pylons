@@ -88,12 +88,16 @@ func checkPlanEvidenceAndFalsifiers(kbRoot, rel string, pf resolve.PlanFrontMatt
 						// file::symbol falls back to the contract's project.
 						targetID := id
 						if u, ok := resolve.ParseURI(ref); ok && u.Scheme == "repo" {
-							targetID = "repo://" + u.Alias
+							targetID = ref
 						}
 						_, projRoot, _, baseRef, _ := resolveProjectTarget(kbRoot, targetID, pf.Components, cfg)
 						if projRoot != "" {
 							reg := resolve.NewRegistryWithOptions(resolve.RegistryOptions{Ref: baseRef})
-							if v := reg.Resolve(projRoot, resolve.KindSymbol, ref); !v.Resolved {
+							kind := resolve.KindSymbol
+							if fk, isFormal := formalProofKind(ref); isFormal {
+								kind = fk
+							}
+							if v := reg.Resolve(projRoot, kind, ref); !v.Resolved {
 								out = append(out, errFinding("PYLON035", rel, 1, field+" target did not resolve: "+ref))
 							}
 						}

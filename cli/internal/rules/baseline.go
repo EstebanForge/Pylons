@@ -60,6 +60,9 @@ func baselinePath(kbRoot string) string {
 var baselineExemptRules = map[string]bool{
 	"PYLON060": true,
 	"PYLON062": true,
+	"PYLON074": true,
+	"PYLON075": true,
+	"PYLON076": true,
 }
 
 // UpdateBaseline writes the current FORCED findings as the accepted

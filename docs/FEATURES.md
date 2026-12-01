@@ -343,8 +343,8 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 #### The gate guard (`pylon review gate-surface`)
 
 - **The pain**: A PR that widens what the gates ignore (exclude lists, hook files, closed vocabularies) silences every check downstream.
-- **How it works**: One command diffs the merge against a hardcoded surface list: gate manifests, `.githooks/`, `templates/`, and added gate knobs in `pylons.yaml`. Each touched surface is a `FORCED` finding the baseline cannot absorb.
-- **Guard**: `pylon review gate-surface --base <ref>`; `PYLON062` blocks, `PYLON063` advises on an unreadable base.
+- **How it works**: One command diffs the merge against a hardcoded surface list: gate manifests, `.github/`, `.githooks/`, `templates/`, and added gate knobs in `pylons.yaml`. Each touched surface is a `FORCED` finding the baseline cannot absorb.
+- **Guard**: `pylon review gate-surface --base <ref>`; `PYLON062` blocks, `PYLON063` advises on an unreadable base. `pylon review history --base <ref>` enforces history-aware rules (`PYLON074`–`PYLON076`) over `base...HEAD`; see `pylons/pylons-docs/ci-server-boundary.md` for the CI workflow, ruleset JSON, and `CODEOWNERS` template.
 
 #### Pinned-release surface (`pylon review release-surface`)
 

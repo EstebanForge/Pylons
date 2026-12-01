@@ -488,5 +488,26 @@
     "severity": "error",
     "description": "Working tree or pushed ref does not match the staged index or HEAD that the gate checks.",
     "fix_hint": "Stage or stash unstaged edits before committing, and commit or stash tracked changes before pushing from the checked-out branch."
+  },
+  {
+    "id": "PYLON074",
+    "name": "decision_edited_in_place",
+    "severity": "error",
+    "description": "An accepted decision was edited in place or deleted; only status, updated, and archive location may change.",
+    "fix_hint": "Restore the accepted decision and write a superseding decision instead."
+  },
+  {
+    "id": "PYLON075",
+    "name": "quirk_not_append_only",
+    "severity": "error",
+    "description": "A quirk body was rewritten or deleted instead of appended.",
+    "fix_hint": "Restore existing quirk lines and append new observations at the end."
+  },
+  {
+    "id": "PYLON076",
+    "name": "invalid_status_transition",
+    "severity": "error",
+    "description": "Document status changed outside the declared transitions for its zone.",
+    "fix_hint": "Use a valid status transition from manifests/vocabulary.json."
   }
 ]
