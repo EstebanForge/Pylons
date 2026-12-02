@@ -3,7 +3,7 @@ title: "Pylons Changelog"
 type: meta
 status: active
 created: 2026-01-26
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Pylons Changelog
@@ -12,6 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-01
 
+- Agent guide rewrite: the shipped skeleton `AGENTS.md` now mirrors the CLI's usage text command for command and adds a zone map, the full contract-kind set (core plus extension kinds), the history-law allowances on decision and quirk bodies, `pylon status` as the sanctioned way to change statuses, and the `pylon://` link-verification note. Older guides still name removed flags and commands (`--parity`, `--ci`, `aroma`, `review utility`); ledgers updating the binary should re-sync their guide from the skeleton.
 - Lean pass, grades and gates: `lint` fails on `FORCED` findings only; the `--ci` flag that escalated every advisory to exit 1 is removed. The baseline covers every blocking finding, so CI can no longer fail with zero editable diffs. `gate pre-push` now runs the advisory ratchet once `manifests/ratchet.json` exists.
 - Lean pass, prose rules: `PYLON004` (orphan document), `PYLON005` (unlinked domain term), `PYLON006` (STE-100 sentence length), and `PYLON041` (post-mortem field tokens) are `ADVISORY` from now on; they inform, they never halt. `PYLON034` (zone AGENTS.md) is retired; `pylon doctor` owns zone entry docs.
 - Lean pass, deterministic clocks: every time-window verdict (`PYLON028` and `PYLON078` 30-day guard windows, `PYLON026` reaudit overdue, `PYLON015` staleness, `PYLON069` future dates) reads the HEAD commit time, not the wall clock. A ledger outside git has no anchor, so its windows stay silent. Findings depend only on the commit.
