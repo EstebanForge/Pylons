@@ -12,7 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-02
 
-- Audit-rule precision: `PYLON018` now judges only tables whose header declares a Status column, wherever that column sits, so evidence tables (damage inventories, request logs, wave summaries) inside an audit no longer fire false findings. `PYLON026` accepts month-granularity reaudit dates (`YYYY-MM`) and flags overdue only after the due month has fully passed.
+- 1.0.1: audit-rule precision: `PYLON018` now judges only tables whose header declares a Status column, wherever that column sits, so evidence tables (damage inventories, request logs, wave summaries) inside an audit no longer fire false findings. `PYLON026` accepts month-granularity reaudit dates (`YYYY-MM`) and flags overdue only after the due month has fully passed.
 
 ## 2026-12-01
 
