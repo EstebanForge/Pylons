@@ -183,7 +183,10 @@ func evaluateHistoryEntries(entries []historyDiffEntry, readOld, readNew func(st
 
 		if okOld && okNew && oldZone == newZone && oldMeta.Status != "" && newMeta.Status != "" && oldMeta.Status != newMeta.Status {
 			if zoneEdges, known := statusTransitions[newZone]; known {
-				if !slices.Contains(zoneEdges[oldMeta.Status], newMeta.Status) {
+				// A HEAD status outside the zone's closed set predates the
+				// vocabulary; moving it to a legal status is a repair, not a
+				// transition, and must not be unmaskable debt.
+				if !isLegacyRepair(newZone, oldMeta.Status, newMeta.Status) && !slices.Contains(zoneEdges[oldMeta.Status], newMeta.Status) {
 					findings = append(findings, errFinding("PYLON076", e.newPath, 1,
 						"invalid status transition "+oldMeta.Status+" -> "+newMeta.Status+" for "+newZone+"/"))
 				}
@@ -191,6 +194,13 @@ func evaluateHistoryEntries(entries []historyDiffEntry, readOld, readNew func(st
 		}
 	}
 	return findings
+}
+
+// isLegacyRepair reports whether a status change repairs a HEAD status
+// that predates the zone's closed set: any move to a legal status is
+// allowed because no transition edge can exist for an illegal status.
+func isLegacyRepair(zone, from, to string) bool {
+	return slices.Contains(allowedStatuses[zone], to) && !slices.Contains(allowedStatuses[zone], from)
 }
 
 func decisionEditAllowed(oldPath, newPath, oldContent, newContent string) bool {

@@ -514,8 +514,8 @@
     "id": "PYLON077",
     "name": "convention_enforced_by",
     "severity": "error",
-    "description": "An enforced convention lacks enforcement evidence: an enforced_by: repo:// pointer or an artifact naming a catalog rule.",
-    "fix_hint": "Add resolving repo:// URIs to enforced_by:, or set artifact: to the PYLON rule that enforces the convention."
+    "description": "An enforced convention lacks enforcement evidence: an enforced_by: repo:// pointer, or an artifact naming a catalog rule or checker flag.",
+    "fix_hint": "Add resolving repo:// URIs to enforced_by:, or set artifact: to the PYLON rule or checker flag that enforces the convention."
   },
   {
     "id": "PYLON078",

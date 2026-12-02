@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/estebanforge/pylons/cli/internal/config"
 	"github.com/estebanforge/pylons/cli/internal/report"
@@ -339,6 +340,39 @@ func checkQuirkRules(d corpusDoc) []report.Finding {
 	return out
 }
 
+// checkerFlags lists shipped `pylon check` flags that enforce a
+// convention on their own; PYLON077 accepts an artifact naming one.
+// Engine-internal on purpose: it is the enforcement grammar of the CLI,
+// not ledger frontmatter vocabulary, so it stays out of vocabulary.json.
+var checkerFlags = []string{"--stop-block"}
+
+// namesCheckerFlag reports whether the artifact names a checker flag
+// from the closed set above in an evidence shape: the whole trimmed
+// artifact is the flag, or the flag directly follows a `check` token
+// (the invocation). Bare mentions in prose do not count, so "we
+// considered --stop-block but chose review" stays unevidenced.
+func namesCheckerFlag(artifact string) bool {
+	a := strings.TrimSpace(artifact)
+	for _, f := range checkerFlags {
+		if a == f {
+			return true
+		}
+	}
+	tokens := strings.FieldsFunc(a, func(r rune) bool {
+		return unicode.IsSpace(r) || r == ';' || r == ',' || r == '.' || r == ':' || r == '(' || r == ')'
+	})
+	for i, t := range tokens {
+		if i > 0 && tokens[i-1] == "check" {
+			for _, f := range checkerFlags {
+				if t == f {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func checkConventionEnforcedBy(kbRoot string, d corpusDoc, cfg config.Config, opts LintOptions) []report.Finding {
 	switch filepath.Base(d.rel) {
 	case "AGENTS.md", "README.md":
@@ -360,9 +394,10 @@ func checkConventionEnforcedBy(kbRoot string, d corpusDoc, cfg config.Config, op
 		}
 	}
 	if len(pointers) == 0 {
-		// An artifact naming a shipped catalog rule is enforcement the
-		// engine itself carries; it needs no source pointer.
-		if _, ok := Catalog[strings.TrimSpace(cm.Artifact)]; ok {
+		// An artifact naming a shipped catalog rule or checker flag is
+		// enforcement the engine itself carries; it needs no source pointer.
+		a := strings.TrimSpace(cm.Artifact)
+		if _, ok := Catalog[a]; ok || namesCheckerFlag(a) {
 			return nil
 		}
 		return []report.Finding{errFinding("PYLON077", d.rel, 1, "convention with status: enforced requires at least one enforced_by: repo:// URI")}

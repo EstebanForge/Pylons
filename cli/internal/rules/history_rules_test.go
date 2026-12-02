@@ -190,6 +190,48 @@ func TestHistoryRulesStatusTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("repair from illegal HEAD status to legal status passes", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		writeHistoryFile(t, dir, "domain/glossary.md", "---\ntitle: \"Glossary\"\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nTerms.\n")
+		runHistoryGit(t, dir, "add", ".")
+		runHistoryGit(t, dir, "commit", "-m", "import")
+		writeHistoryFile(t, dir, "domain/glossary.md", "---\ntitle: \"Glossary\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-06-01\n---\n\nTerms.\n")
+		runHistoryGit(t, dir, "add", "domain/glossary.md")
+
+		fs := HistoryRulesIndex(dir)
+		if hasForcedRule(fs, "PYLON076") {
+			t.Fatalf("expected no PYLON076 for repair from illegal HEAD status, got %+v", fs)
+		}
+	})
+
+	t.Run("repair from illegal HEAD status to illegal target triggers PYLON076", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		writeHistoryFile(t, dir, "domain/glossary.md", "---\ntitle: \"Glossary\"\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nTerms.\n")
+		runHistoryGit(t, dir, "add", ".")
+		runHistoryGit(t, dir, "commit", "-m", "import")
+		writeHistoryFile(t, dir, "domain/glossary.md", "---\ntitle: \"Glossary\"\nstatus: shipped\ncreated: 2026-01-01\nupdated: 2026-06-01\n---\n\nTerms.\n")
+		runHistoryGit(t, dir, "add", "domain/glossary.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON076") {
+			t.Fatalf("expected FORCED PYLON076 for illegal target status, got %+v", fs)
+		}
+	})
+
+	t.Run("legal-to-legal without edge still triggers PYLON076", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		writeHistoryFile(t, dir, "plans/p3.md", "---\ntitle: \"Done Plan\"\nstatus: shipped\ncreated: 2026-01-01\nupdated: 2026-01-01\nartifact: \"repo://app/main.go\"\n---\n\nDone.\n")
+		runHistoryGit(t, dir, "add", ".")
+		runHistoryGit(t, dir, "commit", "-m", "import")
+		writeHistoryFile(t, dir, "plans/p3.md", "---\ntitle: \"Done Plan\"\nstatus: in-progress\ncreated: 2026-01-01\nupdated: 2026-06-01\nartifact: \"repo://app/main.go\"\n---\n\nDone.\n")
+		runHistoryGit(t, dir, "add", "plans/p3.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON076") {
+			t.Fatalf("expected FORCED PYLON076 for shipped -> in-progress, got %+v", fs)
+		}
+	})
+
 	t.Run("valid transition in-progress to shipped passes", func(t *testing.T) {
 		dir := initHistoryTestRepo(t)
 		runHistoryGit(t, dir, "mv", "plans/p2.md", "plans/archive/p2.md")
