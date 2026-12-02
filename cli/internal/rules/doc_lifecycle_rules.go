@@ -21,7 +21,7 @@ var (
 	invFilenameRe  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$`)
 	planFilenameRe = regexp.MustCompile(`^(?:feature|feat|refactor|chore|docs|perf)-[a-z0-9-]+\.md$`)
 	auditRowStatus = map[string]bool{"open": true, "fixed": true, "rejected": true, "moved": true}
-	reauditDateRe  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+	reauditDateRe  = regexp.MustCompile(`^\d{4}-\d{2}(-\d{2})?$`)
 )
 
 func parseYAMLFrontMatter(content string, dst any) bool {
@@ -119,28 +119,54 @@ func checkAuditDoc(d corpusDoc, anchor string) []report.Finding {
 			switch {
 			case !reauditDateRe.MatchString(raw):
 				out = append(out, advFinding("PYLON026", d.rel, "unparsable reaudit date "+raw+" (want YYYY-MM-DD)"))
-			case anchor != "" && raw < anchor:
+			case auditReauditOverdue(raw, anchor):
 				out = append(out, advFinding("PYLON026", d.rel, "active audit reaudit date "+raw+" is overdue"))
 			}
 		}
 	}
+	// Evidence-heavy audits carry arbitrary tables (damage inventories,
+	// PATCH logs, wave summaries). Only tables whose header declares a
+	// Status column are findings tables; judge that column wherever it
+	// sits, not the last cell of every row.
+	inTable := false
+	statusCol := -1
 	for idx, line := range strings.Split(d.content, "\n") {
 		trim := strings.TrimSpace(line)
-		if !strings.HasPrefix(trim, "|") || strings.Contains(trim, "---") {
+		if !strings.HasPrefix(trim, "|") {
+			inTable = false
+			statusCol = -1
 			continue
 		}
 		cells := strings.Split(strings.Trim(trim, "|"), "|")
-		if len(cells) < 4 {
+		if !inTable {
+			inTable = true
+			statusCol = -1
+			for i, cell := range cells {
+				if strings.EqualFold(strings.TrimSpace(cell), "status") {
+					statusCol = i
+					break
+				}
+			}
 			continue
 		}
-		idCell := strings.TrimSpace(cells[0])
-		if idCell == "ID" || idCell == "" {
+		if strings.Contains(trim, "---") || statusCol < 0 || statusCol >= len(cells) {
 			continue
 		}
-		statusCell := strings.ToLower(strings.TrimSpace(cells[len(cells)-1]))
+		statusCell := strings.ToLower(strings.TrimSpace(cells[statusCol]))
 		if !auditRowStatus[statusCell] {
 			out = append(out, errFinding("PYLON018", d.rel, idx+1, "audit finding row has invalid status: "+statusCell))
 		}
 	}
 	return out
+}
+
+func auditReauditOverdue(raw, anchor string) bool {
+	if anchor == "" {
+		return false
+	}
+	if len(raw) == 7 {
+		// YYYY-MM due: a day past the month end, so the whole due month stays quiet.
+		raw += "-32"
+	}
+	return raw < anchor
 }
