@@ -73,8 +73,8 @@
     "id": "PYLON012",
     "name": "broken_internal_link",
     "severity": "error",
-    "description": "Markdown link points to a missing local document.",
-    "fix_hint": "Fix or remove the broken relative markdown link."
+    "description": "Markdown link points to a missing local document; pylon:// links resolve against the ledger root.",
+    "fix_hint": "Fix or remove the broken link; pylon:// paths are ledger-root-relative."
   },
   {
     "id": "PYLON013",

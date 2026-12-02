@@ -763,13 +763,24 @@ func checkMarkdownLinks(schemes []string, kbRoot, rel, body string) []report.Fin
 				continue
 			}
 			if scheme, rest, ok := strings.Cut(target, "://"); ok {
-				if !slices.Contains(schemes, scheme) {
+				if !slices.Contains(schemes, scheme) && scheme != "pylon" {
 					continue
 				}
-				// A declared scheme is recognized: the path must be
-				// well formed, resolution semantics stay external.
+				// The ledger's own scheme is engine-owned: the path
+				// must be well formed AND the document must exist under
+				// the ledger root, so renamed entities break loudly
+				// instead of rotting silently. Extra declared schemes
+				// stay grammar-only: their resolution semantics are
+				// the ledger's, not the engine's.
 				if !wellFormedURIPath(rest) {
 					out = append(out, errFinding("PYLON012", rel, idx+1, "malformed "+scheme+" link: "+target))
+					continue
+				}
+				if scheme != "pylon" {
+					continue
+				}
+				if _, err := os.Stat(filepath.Join(kbRoot, filepath.FromSlash(rest))); err != nil {
+					out = append(out, errFinding("PYLON012", rel, idx+1, "broken pylon:// link: "+target))
 				}
 				continue
 			}
