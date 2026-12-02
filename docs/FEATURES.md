@@ -97,7 +97,7 @@ Every card answers in the same order: **What** names the feature, **The pain** n
 - **What**: Platform-wide patterns for the recurring jobs: helpers, boundaries, models, release automation. How things are built here, written down once.
 - **The pain**: Without a conventions layer, every developer rediscovers a registration pattern from a random older repository, and the platform accumulates 4 dialects of the same idea.
 - **How it works**: Convention docs live in `conventions/` (proposals in `conventions/proposals/`), and `pylon context` surfaces them alongside contracts when your paths match.
-- **Guard**: Lint validates structure and links. Agents receive them as advisory context, not trivia.
+- **Guard**: Lint validates structure and links. An enforced convention must carry enforcement evidence: resolving `enforced_by:` pointers, or an `artifact:` naming the enforcing catalog rule or checker flag (`PYLON077`). Agents receive them as advisory context, not trivia.
 
 #### Cross-linked, machine-resolvable references
 
@@ -115,7 +115,7 @@ Every incident has 2 costs: the outage and the relearning. The features in this 
 
 - **What**: A ledger of verified incidents and integration traps, each with its root cause and its fix.
 - **The pain**: Platform bugs get fixed, forgotten, and reintroduced months later by a different person or a fresh agent with no memory of the first round. The team pays for the same bug repeatedly.
-- **How it works**: Each quirk carries mandatory sections: Symptom, Cause, Resolution. A `sources:` list anchors it to the exact files involved, and a `guard:` field declares its verification within 30 days (`PYLON028`). Two closed-token signals round out the record: `ai_authored_contributed:` (yes|no|unknown) and `volume_pressure:` (review|test|rollout|observability|none). A human declares them; the engine never infers them (`PYLON041`).
+- **How it works**: Each quirk carries mandatory sections: Symptom, Cause, Resolution. A `sources:` list anchors it to the exact files involved, and a `guard:` field declares its verification within 30 days (`PYLON028`); after 30 days the guard must resolve to a real test, lint rule, or linked convention (`PYLON078`). Two closed-token signals round out the record: `ai_authored_contributed:` (yes|no|unknown) and `volume_pressure:` (review|test|rollout|observability|none). A human declares them; the engine never infers them (`PYLON041`).
 - **For agents**: When an agent touches a file listed in a quirk's `sources:`, `pylon context` injects the guardrail automatically. The trap costs one write-up, then it defends itself.
 - **Guard**: `pylon review postmortem --check-sources` fails when an anchored file no longer exists, so dead quirks surface immediately.
 
