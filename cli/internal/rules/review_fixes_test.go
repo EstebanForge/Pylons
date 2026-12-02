@@ -239,6 +239,64 @@ Body.
 	}
 }
 
+func TestContractUnprovenExternal(t *testing.T) {
+	kb := t.TempDir()
+	proj := t.TempDir()
+	mustWrite(t, filepath.Join(proj, "svc.php"), "<?php\nclass Svc {}\n")
+	mustWrite(t, filepath.Join(kb, "manifests/pylons.yaml"), "version: 1\nprojects:\n  svc:\n    path: "+proj+"\n    ref: main\n")
+
+	mustWrite(t, filepath.Join(kb, "plans/feature-external.md"), `---
+title: "External"
+type: plan
+status: in-progress
+components: [svc]
+ticket: [T-1]
+contract:
+  stable:
+    - kind: php-symbol
+      id: svc.php::Svc
+      wrong_if: "Svc disappears"
+      external: true
+---
+
+# External
+
+Body.
+`)
+	for _, f := range Lint(kb, LintOptions{HasCode: true}) {
+		if f.RuleID == "PYLON040" {
+			t.Fatalf("external entry must not fire PYLON040: %+v", f)
+		}
+	}
+
+	mustWrite(t, filepath.Join(kb, "plans/feature-external.md"), `---
+title: "External"
+type: plan
+status: in-progress
+components: [svc]
+ticket: [T-1]
+contract:
+  stable:
+    - kind: php-symbol
+      id: svc.php::Svc
+      wrong_if: "Svc disappears"
+---
+
+# External
+
+Body.
+`)
+	fired := 0
+	for _, f := range Lint(kb, LintOptions{HasCode: true}) {
+		if f.RuleID == "PYLON040" {
+			fired++
+		}
+	}
+	if fired != 1 {
+		t.Fatalf("PYLON040 fired %d times without external, want 1", fired)
+	}
+}
+
 func TestPostmortemFieldTokens(t *testing.T) {
 	kb := t.TempDir()
 	base := func(ai, vp string) string {

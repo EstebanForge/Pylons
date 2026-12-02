@@ -91,7 +91,10 @@ func checkPlanEvidenceAndFalsifiers(kbRoot, rel string, pf resolve.PlanFrontMatt
 				id, _ := entry["id"].(string)
 				out = append(out, errFinding("PYLON014", rel, 1, "contract.stable entry "+id+" missing wrong_if: falsifier"))
 			}
-			if provableContractKind(entry) && !hasProofPointer(entry) {
+			// external: true declares a text-only contract; the vocabulary
+			// promises it skips code checks, matching PYLON003 resolution.
+			externalOnly, _ := entry["external"].(bool)
+			if provableContractKind(entry) && !hasProofPointer(entry) && !externalOnly {
 				id, _ := entry["id"].(string)
 				out = append(out, advFinding("PYLON040", rel, "contract.stable entry "+id+" carries no verified_by: or falsified_by: proof pointer"))
 			}
