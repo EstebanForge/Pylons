@@ -232,6 +232,34 @@ func TestHistoryRulesStatusTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("removing a retired frontmatter key from an accepted decision passes", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		writeHistoryFile(t, dir, "decisions/ADR-0002-retired.md", "---\ntitle: \"Retired\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\nsuperseded_by: []\n---\n\nWe chose X.\n")
+		runHistoryGit(t, dir, "add", ".")
+		runHistoryGit(t, dir, "commit", "-m", "import")
+		writeHistoryFile(t, dir, "decisions/ADR-0002-retired.md", "---\ntitle: \"Retired\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose X.\n")
+		runHistoryGit(t, dir, "add", "decisions/ADR-0002-retired.md")
+
+		fs := HistoryRulesIndex(dir)
+		if hasForcedRule(fs, "PYLON074") {
+			t.Fatalf("expected no PYLON074 for retired-key removal, got %+v", fs)
+		}
+	})
+
+	t.Run("editing a known frontmatter key still triggers PYLON074", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		writeHistoryFile(t, dir, "decisions/ADR-0003-known.md", "---\ntitle: \"Known\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose X.\n")
+		runHistoryGit(t, dir, "add", ".")
+		runHistoryGit(t, dir, "commit", "-m", "import")
+		writeHistoryFile(t, dir, "decisions/ADR-0003-known.md", "---\ntitle: \"Renamed\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose X.\n")
+		runHistoryGit(t, dir, "add", "decisions/ADR-0003-known.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON074") {
+			t.Fatalf("expected FORCED PYLON074 for a known-key edit, got %+v", fs)
+		}
+	})
+
 	t.Run("valid transition in-progress to shipped passes", func(t *testing.T) {
 		dir := initHistoryTestRepo(t)
 		runHistoryGit(t, dir, "mv", "plans/p2.md", "plans/archive/p2.md")

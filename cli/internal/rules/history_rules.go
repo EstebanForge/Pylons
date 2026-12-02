@@ -221,6 +221,21 @@ func decisionEditAllowed(oldPath, newPath, oldContent, newContent string) bool {
 	delete(oldMap, "updated")
 	delete(newMap, "status")
 	delete(newMap, "updated")
+	// Keys the current vocabulary no longer declares are dead weight the
+	// engine stopped reading (retired keys, legacy exports). Dropping
+	// them is a schema repair, not a content edit; editing a known key
+	// stays blocked.
+	known := map[string]bool{}
+	for _, key := range resolve.TemplateKeys["decision"] {
+		known[key] = true
+	}
+	for _, m := range []map[string]any{oldMap, newMap} {
+		for key := range m {
+			if !known[key] {
+				delete(m, key)
+			}
+		}
+	}
 	return reflect.DeepEqual(oldMap, newMap)
 }
 
