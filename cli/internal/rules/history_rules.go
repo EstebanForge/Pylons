@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -209,7 +210,7 @@ func decisionEditAllowed(oldPath, newPath, oldContent, newContent string) bool {
 	}
 	oldBody := strings.TrimRight(resolve.WithoutFrontMatter(oldContent), "\r\n")
 	newBody := strings.TrimRight(resolve.WithoutFrontMatter(newContent), "\r\n")
-	if oldBody != newBody {
+	if oldBody != newBody && !insertOnlyBody(oldBody, newBody) {
 		return false
 	}
 	oldMap, okOld := parseRawFrontMatterMap(oldContent)
@@ -254,12 +255,57 @@ func parseRawFrontMatterMap(content string) (map[string]any, bool) {
 func quirkAppendOnly(oldContent, newContent string) bool {
 	oldTrim := strings.TrimRight(resolve.WithoutFrontMatter(oldContent), " \t\r\n")
 	newTrim := strings.TrimRight(resolve.WithoutFrontMatter(newContent), " \t\r\n")
-	if !strings.HasPrefix(newTrim, oldTrim) {
+	if strings.HasPrefix(newTrim, oldTrim) {
+		if oldTrim == "" || len(newTrim) == len(oldTrim) {
+			return true
+		}
+		if addsHiddenComment(oldTrim, newTrim) {
+			return false
+		}
+		next := newTrim[len(oldTrim)]
+		return next == '\n' || next == '\r'
+	}
+	return insertOnlyBody(oldTrim, newTrim)
+}
+
+// addsHiddenComment reports whether the new text introduces an HTML
+// comment the old text lacked: a rewrite can hide the original body
+// inside one while every word still survives in order.
+func addsHiddenComment(oldBody, newBody string) bool {
+	return strings.Contains(newBody, "<!--") && !strings.Contains(oldBody, "<!--")
+}
+
+// insertOnlyBody reports whether the old body survives intact inside
+// the new one: every old word still appears, in order, ignoring case
+// and whitespace. Reflow, sentence splits, link wraps, and appended
+// sections are legal; deleting or moving existing words is not. This
+// is what keeps the history law meaningful under controlled-language
+// repairs: the original observation can never be erased or reordered,
+// only carried forward. Known limits, accepted by design: punctuation
+// and single-symbol edits are invisible (a flipped comparison
+// operator passes), and contradicting text prepended before the
+// intact body passes too — both stay visible in any diff. Hiding old
+// text in an HTML comment the old body lacked is refused.
+func insertOnlyBody(oldBody, newBody string) bool {
+	if addsHiddenComment(oldBody, newBody) {
 		return false
 	}
-	if oldTrim == "" || len(newTrim) == len(oldTrim) {
-		return true
+	newWords := wordTokens(newBody)
+	i := 0
+	for _, w := range wordTokens(oldBody) {
+		for i < len(newWords) && newWords[i] != w {
+			i++
+		}
+		if i == len(newWords) {
+			return false
+		}
+		i++
 	}
-	next := newTrim[len(oldTrim)]
-	return next == '\n' || next == '\r'
+	return true
 }
+
+func wordTokens(body string) []string {
+	return tokenRe.FindAllString(strings.ToLower(body), -1)
+}
+
+var tokenRe = regexp.MustCompile(`[\p{L}\p{N}_]+`)

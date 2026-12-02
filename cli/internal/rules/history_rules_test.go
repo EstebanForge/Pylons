@@ -178,6 +178,123 @@ func TestHistoryRulesQuirkAppendOnly(t *testing.T) {
 	})
 }
 
+// The history law protects against erasure and reordering, not
+// against reflow: a body whose old words all survive, in order, may
+// gain link wraps, see-also sections, and sentence splits (STE
+// repairs) without firing PYLON074 or PYLON075.
+func TestHistoryRulesInsertOnlyReflow(t *testing.T) {
+	const quirkOld = "---\ntitle: \"Quirk One\"\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-02-01\nguard: test\n---\n\n## Symptom\n\nThe system deliberately ignores the retry flag, so a cached response can hide the failure from the operator dashboard view entirely during a busy deploy window.\n"
+	quirkNewBody := "---\ntitle: \"Quirk One\"\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-02-01\nguard: test\n---\n\n## Symptom\n\nThe system deliberately ignores the retry flag.\nSo a cached response can hide the failure from the operator dashboard view entirely during a busy deploy window.\n"
+
+	// Put the base state at HEAD so the staged diff isolates the change
+	// under test instead of the seeded fixture overwrite.
+	baseAtHead := func(t *testing.T, dir, rel, content string) {
+		t.Helper()
+		writeHistoryFile(t, dir, rel, content)
+		runHistoryGit(t, dir, "add", rel)
+		runHistoryGit(t, dir, "commit", "-m", "base", rel)
+	}
+
+	t.Run("sentence split reflow passes", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "quirks/q1.md", quirkOld)
+		writeHistoryFile(t, dir, "quirks/q1.md", quirkNewBody)
+		runHistoryGit(t, dir, "add", "quirks/q1.md")
+
+		fs := HistoryRulesIndex(dir)
+		if hasForcedRule(fs, "PYLON075") {
+			t.Fatalf("a pure sentence split must not fire PYLON075, got %+v", fs)
+		}
+	})
+
+	t.Run("appended link section passes", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "quirks/q1.md", quirkOld)
+		writeHistoryFile(t, dir, "quirks/q1.md", strings.TrimRight(quirkOld, "\n")+"\n\n## Domain model\n\nRelated entity: [Membership](domain/entities/membership.md).\n")
+		runHistoryGit(t, dir, "add", "quirks/q1.md")
+
+		fs := HistoryRulesIndex(dir)
+		if hasForcedRule(fs, "PYLON075") {
+			t.Fatalf("an appended link section must not fire PYLON075, got %+v", fs)
+		}
+	})
+
+	t.Run("in-place link wrap passes on accepted decisions", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "decisions/ADR-0001-choice.md", "---\ntitle: \"Choice\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose X because every Membership needs a stable identifier.\n")
+		writeHistoryFile(t, dir, "decisions/ADR-0001-choice.md", "---\ntitle: \"Choice\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-02\n---\n\nWe chose X because every [Membership](domain/entities/membership.md) needs a stable identifier.\n")
+		runHistoryGit(t, dir, "add", "decisions/ADR-0001-choice.md")
+
+		fs := HistoryRulesIndex(dir)
+		if hasForcedRule(fs, "PYLON074") {
+			t.Fatalf("a link wrap with an updated bump must not fire PYLON074, got %+v", fs)
+		}
+	})
+
+	t.Run("word deletion still fires on quirks", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "quirks/q1.md", quirkOld)
+		writeHistoryFile(t, dir, "quirks/q1.md", strings.Replace(quirkOld, "deliberately ", "", 1))
+		runHistoryGit(t, dir, "add", "quirks/q1.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON075") {
+			t.Fatalf("a deleted word must still fire PYLON075, got %+v", fs)
+		}
+	})
+
+	t.Run("word reorder still fires on quirks", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "quirks/q1.md", quirkOld)
+		writeHistoryFile(t, dir, "quirks/q1.md", strings.Replace(quirkOld, "retry flag, so a cached", "cached retry flag, so a", 1))
+		runHistoryGit(t, dir, "add", "quirks/q1.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON075") {
+			t.Fatalf("a reordered word must still fire PYLON075, got %+v", fs)
+		}
+	})
+
+	t.Run("comment-wrapped rewrite fires", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "quirks/q1.md", quirkOld)
+		writeHistoryFile(t, dir, "quirks/q1.md", strings.TrimRight(quirkOld, "\n")+"\n\n<!-- replaced: cache is never shared -->\n")
+		runHistoryGit(t, dir, "add", "quirks/q1.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON075") {
+			t.Fatalf("hiding the body in a new HTML comment must fire PYLON075, got %+v", fs)
+		}
+	})
+
+	// Pinned known limit: the old words survive in order, so a
+	// contradicting prepend passes the insert-only check. Erasure and
+	// reordering remain illegal; the prepend stays visible in diffs.
+	t.Run("contradicting prepend is permitted and pinned", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "quirks/q1.md", quirkOld)
+		writeHistoryFile(t, dir, "quirks/q1.md", strings.Replace(quirkOld, "## Symptom\n\n", "## Symptom\n\nNever share the cache. ", 1))
+		runHistoryGit(t, dir, "add", "quirks/q1.md")
+
+		fs := HistoryRulesIndex(dir)
+		if hasForcedRule(fs, "PYLON075") {
+			t.Fatalf("insert-only reflow must tolerate the prepend (pinned known limit), got %+v", fs)
+		}
+	})
+
+	t.Run("word deletion still fires on accepted decisions", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		baseAtHead(t, dir, "decisions/ADR-0001-choice.md", "---\ntitle: \"Choice\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n\nWe chose X because every Membership needs a stable identifier.\n")
+		writeHistoryFile(t, dir, "decisions/ADR-0001-choice.md", "---\ntitle: \"Choice\"\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-02\n---\n\nWe chose X because Membership needs a stable identifier.\n")
+		runHistoryGit(t, dir, "add", "decisions/ADR-0001-choice.md")
+
+		fs := HistoryRulesIndex(dir)
+		if !hasForcedRule(fs, "PYLON074") {
+			t.Fatalf("a deleted word must still fire PYLON074, got %+v", fs)
+		}
+	})
+}
+
 func TestHistoryRulesStatusTransitions(t *testing.T) {
 	t.Run("illegal transition shipped to in-progress triggers PYLON076", func(t *testing.T) {
 		dir := initHistoryTestRepo(t)

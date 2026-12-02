@@ -479,15 +479,15 @@
     "id": "PYLON074",
     "name": "decision_edited_in_place",
     "severity": "error",
-    "description": "An accepted decision was edited in place or deleted; only status, updated, and archive location may change.",
-    "fix_hint": "Restore the accepted decision and write a superseding decision instead."
+    "description": "An accepted decision was edited in place or deleted; only status, updated, archive location, and insert-only body reflow may change.",
+    "fix_hint": "Restore the accepted decision and write a superseding decision instead; controlled-language reflow may add words, never remove or reorder them."
   },
   {
     "id": "PYLON075",
     "name": "quirk_not_append_only",
     "severity": "error",
-    "description": "A quirk body was rewritten or deleted instead of appended.",
-    "fix_hint": "Restore existing quirk lines and append new observations at the end."
+    "description": "A quirk body was rewritten or deleted instead of appended; every old word must survive, in order.",
+    "fix_hint": "Restore existing quirk lines, then append; sentence splits, link wraps, and new sections may carry the old words forward, nothing may remove or reorder them."
   },
   {
     "id": "PYLON076",
