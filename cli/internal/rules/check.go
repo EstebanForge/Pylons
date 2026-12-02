@@ -207,41 +207,55 @@ func normalizeCheckTarget(kbRoot, raw string, cfg config.Config) normalizedTarge
 		}
 	}
 	if filepath.IsAbs(raw) {
-		// Both sides resolve through symlinks: a checkout registered via a
-		// symlinked path and a query through the realpath name one directory.
-		// ResolveExisting keeps not-yet-written files inside the match: a
-		// guard must fire on the file an agent is about to create.
-		// No lexical Clean before resolution: Clean collapses .. through a
-		// symlink and misattributes paths the OS resolves elsewhere.
-		absTarget := resolve.ResolveExisting(raw)
-		type match struct {
-			alias string
-			rel   string
-		}
-		var matches []match
-		for _, alias := range slices.Sorted(maps.Keys(cfg.Projects)) {
-			projPath := resolve.EvalRoot(cfg.ProjectPath(kbRoot, alias))
-			if projPath == "" {
-				continue
-			}
-			if rel, err := filepath.Rel(projPath, absTarget); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				matches = append(matches, match{alias: alias, rel: filepath.ToSlash(rel)})
-			}
-		}
-		// Deepest root wins: the shortest rel is the most specific project;
-		// alias breaks ties so nested-checkout attribution never flips run to run.
-		if len(matches) > 0 {
-			best := matches[0]
-			for _, m := range matches[1:] {
-				if len(m.rel) < len(best.rel) || (len(m.rel) == len(best.rel) && m.alias < best.alias) {
-					best = m
-				}
-			}
-			return normalizedTarget{alias: best.alias, path: best.rel}
+		if alias, rel := attributeToProject(kbRoot, raw, cfg); alias != "" {
+			return normalizedTarget{alias: alias, path: rel}
 		}
 	}
 	clean := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(raw, "/")))
 	return normalizedTarget{path: clean}
+}
+
+// attributeToProject maps one absolute path onto the project alias
+// whose checkout contains it (deepest root wins, alias breaks ties so
+// nested-checkout attribution never flips run to run). Both sides
+// resolve through symlinks: a checkout registered via a symlinked path
+// and a query through the realpath name one directory.
+// ResolveExisting keeps not-yet-written files inside the match: a guard
+// must fire on the file an agent is about to create. No lexical Clean
+// before resolution: Clean collapses .. through a symlink and
+// misattributes paths the OS resolves elsewhere. An empty alias means
+// no project maps the path.
+func attributeToProject(kbRoot, raw string, cfg config.Config) (string, string) {
+	if !filepath.IsAbs(kbRoot) {
+		if abs, err := filepath.Abs(kbRoot); err == nil {
+			kbRoot = abs
+		}
+	}
+	absTarget := resolve.ResolveExisting(raw)
+	type match struct {
+		alias string
+		rel   string
+	}
+	var matches []match
+	for _, alias := range slices.Sorted(maps.Keys(cfg.Projects)) {
+		projPath := resolve.EvalRoot(cfg.ProjectPath(kbRoot, alias))
+		if projPath == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(projPath, absTarget); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			matches = append(matches, match{alias: alias, rel: filepath.ToSlash(rel)})
+		}
+	}
+	if len(matches) == 0 {
+		return "", ""
+	}
+	best := matches[0]
+	for _, m := range matches[1:] {
+		if len(m.rel) < len(best.rel) || (len(m.rel) == len(best.rel) && m.alias < best.alias) {
+			best = m
+		}
+	}
+	return best.alias, best.rel
 }
 
 func extractGlobString(raw any) (string, bool) {
@@ -290,4 +304,12 @@ func globMatchesTarget(pattern string, nt normalizedTarget, components []string)
 func ResolveCheckTarget(kbRoot, raw string, cfg config.Config) (alias, rel string, ok bool) {
 	t := normalizeCheckTarget(kbRoot, raw, cfg)
 	return t.alias, t.path, t.alias != ""
+}
+
+// TargetProject attributes one absolute path to the project alias whose
+// checkout contains it; an empty alias means no project maps the path.
+// The code-repo gate uses it to name staged paths nothing maps.
+func TargetProject(cfg config.Config, kbRoot, absPath string) string {
+	alias, _ := attributeToProject(kbRoot, absPath, cfg)
+	return alias
 }

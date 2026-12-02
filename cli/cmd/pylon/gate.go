@@ -13,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/estebanforge/pylons/cli/internal/config"
+	"github.com/estebanforge/pylons/cli/internal/install"
 	"github.com/estebanforge/pylons/cli/internal/report"
+	"github.com/estebanforge/pylons/cli/internal/resolve"
 	"github.com/estebanforge/pylons/cli/internal/rules"
 	"github.com/estebanforge/pylons/cli/internal/version"
 )
@@ -494,4 +496,85 @@ func renderHuman(findings []report.Finding) {
 func gitOut(kbRoot string, args ...string) ([]byte, error) {
 	cmd := exec.Command("git", append([]string{"-C", kbRoot}, args...)...)
 	return cmd.Output()
+}
+
+// gateCodePreCommit runs inside a mapped code repository: it turns the
+// staged paths into check targets and runs the ledger's collision,
+// protected-glob, and ripple checks over them. The pylons.root pointer
+// carries the ledger; no pointer warns and passes, a pointer without a
+// binary fails closed.
+func gateCodePreCommit(project string) int {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: code gate: %v\n", err)
+		return 2
+	}
+	rootBytes, rootErr := resolve.GitRun(cwd, nil, "config", "--local", "--get", "pylons.root")
+	pointer := strings.TrimSpace(string(rootBytes))
+	if rootErr != nil || pointer == "" {
+		fmt.Fprintln(os.Stderr, "pylon: code gate: no pylons.root pointer in this repository; nothing to check (wire it with pylon install --project <alias> from the ledger)")
+		return 0
+	}
+	ledger := filepath.Clean(pointer)
+	if !install.BinaryPresent(ledger) {
+		fmt.Fprintf(os.Stderr, "pylon: code gate cannot run: %s missing (repair the ledger install, or drop the wiring: git config --local --unset pylons.root)\n", filepath.Join(ledger, "bin", "pylon"))
+		return 2
+	}
+	cfg, err := config.Load(ledger)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: code gate cannot run: invalid manifests/pylons.yaml in %s: %v\n", ledger, err)
+		return 2
+	}
+	out, err := resolve.GitRun(cwd, nil, "diff", "--cached", "--name-only", "--no-renames", "-z")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: code gate: staged paths: %v\n", err)
+		return 2
+	}
+	// Hook environment leaks: GIT_INDEX_FILE and friends point at the
+	// code repo. The staged diff above needs them; every ledger-side
+	// git call below must not.
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} {
+		if err := os.Unsetenv(key); err != nil {
+			fmt.Fprintf(os.Stderr, "pylon: code gate: %v\n", err)
+			return 2
+		}
+	}
+	if project != "" {
+		if _, ok := cfg.Projects[project]; !ok {
+			fmt.Fprintf(os.Stderr, "pylon: code gate: project %q is not in the ledger's manifests/pylons.yaml; targets would silently match nothing\n", project)
+			return 2
+		}
+	}
+	var targets []string
+	var unattributed []string
+	for _, p := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
+		if p == "" {
+			continue
+		}
+		if project != "" {
+			targets = append(targets, "repo://"+project+"/"+filepath.ToSlash(p))
+			continue
+		}
+		abs := filepath.Join(cwd, p)
+		targets = append(targets, abs)
+		if rules.TargetProject(cfg, ledger, abs) == "" {
+			unattributed = append(unattributed, p)
+		}
+	}
+	if len(targets) == 0 {
+		return 0
+	}
+	for _, p := range unattributed {
+		fmt.Fprintf(os.Stderr, "pylon: code gate: %s maps to no project in the ledger; plan and protected checks cannot attribute it\n", p)
+	}
+	findings, err := rules.CheckFor(ledger, "", targets)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: code gate: %v\n", err)
+		return 2
+	}
+	renderHuman(findings)
+	if report.HasBlocking(findings) {
+		return 1
+	}
+	return 0
 }

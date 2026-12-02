@@ -244,6 +244,13 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 - **How it works**: `pylon install` writes `.githooks/` and sets `core.hooksPath`, idempotently. The hooks fail closed: no `pylon` binary means a blocked gate, with an explicit `PYLON_HOOKS_OPTIONAL=1` opt-out. `pylon init` wires the hooks itself inside a git repository.
 - **Guard**: The installer refuses a pylon below a repository root and refuses to clobber another tool's hook configuration unless `--force`.
 
+#### Code-repository gate (`pylon install --project`)
+
+- **What**: The ledger's collision, protected-glob, and ripple checks run inside the mapped code repositories, not only beside them: one command wires a pre-commit shim into each checkout, and CI runs `pylon check` over a pull request's changed paths.
+- **The pain**: The ledger proves where work is allowed; the code repository had no gate of its own. `pylon check` was advice a session could skip, and the `pylon` binary lives in another repository.
+- **How it works**: `pylon install --project <alias>` writes a shim under `.pylon-githooks/` in the mapped checkout, points its local `core.hooksPath` there, and records the ledger path in the local `pylons.root` git config (uncommitted, per clone). At commit time the gate turns staged paths into check targets and applies the ledger's rules over them. No pointer warns and passes; a pointer whose ledger lost its binary fails closed.
+- **Guard**: The installer refuses a checkout that is not its repository toplevel, refuses to clobber another tool's `core.hooksPath` unless `--force`, and rejects aliases that could break out of the shim's quoting. The CI path reads the ledger checked out beside the code and cannot be skipped locally; the server boundary owns its workflow.
+
 #### Controlled language (ASD-STE100)
 
 - **The pain**: Wordy, ambiguous documentation burns context tokens and reads differently to every session, so two agents "obey" the same doc two different ways.

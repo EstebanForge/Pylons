@@ -141,6 +141,57 @@ Save as `.github/CODEOWNERS` so changes to any gate surface require ledger-owner
 /manifests/parity.json     @org/ledger-owners
 ```
 
+## 4. Code-repository workflow: check the changed paths
+
+The workflow above gates the ledger. This one gates a mapped code repository: it runs `pylon check` over the pull request's changed paths, with the ledger checked out beside the code. A pull request cannot skip it; this is the path local hooks cannot guarantee.
+
+Save in the code repository as `.github/workflows/pylon-code.yml`. `LEDGER_REPO` is the ledger's git URL, `LEDGER_REF` its branch, and `PYLON_ALIAS` the project alias the ledger maps to this checkout.
+
+```yaml
+name: Pylons Code Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      PYLON_VERSION: "vX.Y.Z"
+      PYLON_SHA256: "<sha256-of-pylon-linux-amd64>"
+      LEDGER_REPO: "https://github.com/<org>/<ledger>.git"
+      LEDGER_REF: "main"
+      PYLON_ALIAS: "app"
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout ledger beside the code
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LEDGER_REPO }}
+          ref: ${{ env.LEDGER_REF }}
+          path: pylons-ledger
+
+      - name: Download pinned pylon binary
+        run: |
+          curl -fsSL -o /tmp/pylon "https://github.com/EstebanForge/Pylons/releases/download/${PYLON_VERSION}/pylon-linux-amd64"
+          echo "${PYLON_SHA256}  /tmp/pylon" | sha256sum -c -
+          chmod +x /tmp/pylon
+
+      - name: Check changed paths against the ledger
+        run: |
+          paths=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" | sed "s|^|repo://${PYLON_ALIAS}/|" | tr '\n' '\0' | xargs -r -0 /tmp/pylon check --pylons pylons-ledger)
+```
+
+The `repo://<alias>/` prefix pins attribution to this checkout's project, so the check cannot depend on how paths resolve on the runner.
+
 ## Known limits
 
 GitHub.com has no server-side receive hook, and rulesets do not enforce commit-message trailers. Server checks enforce the merged tree and pull-request state.

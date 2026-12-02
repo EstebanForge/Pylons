@@ -59,7 +59,7 @@ Usage:
   pylon review history [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review annotations --from <file|-> [--path-prefix <p>] [--format=human|json] [--json] [--pylons <path>]
   pylon harvest pr --diff <patch|-> [--metadata <json>] [--pylons <path>]
-  pylon gate <pre-commit|pre-push>
+  pylon gate <pre-commit|pre-push|code-pre-commit> [--project <alias>]
   pylon sync             [--detached] [--pylons <path>]
   pylon review-brief <plan> [--stdout] [--base <ref>] [--validate <file> | --validate-resolutions <file>] [--format=human|json] [--pylons <path>]
   pylon protocol [list|<name>] [--template <path>] [--pylons <path>]
@@ -73,6 +73,7 @@ Usage:
   pylon doctor           [--fix] [--format=human|json] [--pylons <path>]
   pylon explain <rule_id>
   pylon install         [--force] [--pylons <path>]
+  pylon install --project <alias> [--force] [--pylons <path>]
   pylon init [dir]
   pylon new <type> <name> [--title <t>] [--number] [--pylons <path>]
 
@@ -141,6 +142,7 @@ func run(args []string) int {
 	rbStdout, mapAll := false, false
 	allowExternal := os.Getenv("PYLON_ALLOW_EXTERNAL_EXTENSIONS") == "1"
 	forceHooks, ratchetUpdate := false, false
+	projectArg := ""
 	releaseVersion := ""
 	var binaryPins []string
 	dryRunUpdate := false
@@ -225,7 +227,7 @@ func run(args []string) int {
 			syncDetached = true
 		case strings.HasPrefix(arg, "--format="):
 			format = report.Format(strings.TrimPrefix(arg, "--format="))
-		case arg == "--format" || arg == "--out" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command":
+		case arg == "--format" || arg == "--out" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command" || arg == "--project":
 			if i+1 >= len(args) {
 				fmt.Fprintf(os.Stderr, "pylon: flag %s requires a value\n", arg)
 				return 2
@@ -297,6 +299,8 @@ func run(args []string) int {
 				receiptLast = n
 			case "--command":
 				receiptCommand = val
+			case "--project":
+				projectArg = val
 			case "--release-version":
 				releaseVersion = val
 			case "--binary":
@@ -375,6 +379,9 @@ func run(args []string) int {
 	}
 
 	if cmd == "install" {
+		if projectArg != "" {
+			return cmdInstallCodeGate(findPylonsRoot(pylonsPath), projectArg, forceHooks)
+		}
 		return cmdInstall(findPylonsRoot(pylonsPath), forceHooks)
 	}
 
@@ -382,6 +389,10 @@ func run(args []string) int {
 	// runs with the parent's cwd and its own gitDir argument.
 	if cmd == "sync" && syncChild != "" {
 		return sync.FetchChild(syncChild)
+	}
+
+	if cmd == "gate" && len(rest) > 0 && rest[0] == "code-pre-commit" {
+		return gateCodePreCommit(projectArg)
 	}
 
 	kbRoot := findPylonsRoot(pylonsPath)
@@ -1996,6 +2007,32 @@ func cmdCapture(kbRoot, since string, emitManifest bool, format report.Format) i
 	}
 	for _, s := range manifest.Surfaces {
 		fmt.Printf("  [%s] %s %s in %s: doc %s did not move with the code\n", s.Kind, s.Alias, s.Path, s.Alias, s.Doc)
+	}
+	return 0
+}
+
+func cmdInstallCodeGate(kbRoot, alias string, force bool) int {
+	if kbRoot == "" {
+		fmt.Fprintln(os.Stderr, "pylon: could not locate manifests/pylons.yaml")
+		return 3
+	}
+	if !install.BinaryPresent(kbRoot) {
+		fmt.Fprintf(os.Stderr, "pylon install --project %s: bin/pylon missing or not executable; build it: cd cli && go build -o ../pylons/bin/pylon ./cmd/pylon\n", alias)
+		return 1
+	}
+	res, err := install.InstallCodeGate(kbRoot, alias, force)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon install --project %s: %v\n", alias, err)
+		return 1
+	}
+	for _, name := range res.WroteHooks {
+		fmt.Printf("pylon install --project %s: wrote %s/%s\n", alias, install.CodeHooksDir, name)
+	}
+	if res.PreviousHooksPath != "" {
+		fmt.Printf("pylon install --project %s: replaced core.hooksPath (was: %s)\n", alias, res.PreviousHooksPath)
+	}
+	if res.HooksPathSet {
+		fmt.Printf("pylon install --project %s: enabled core.hooksPath %s and pylons.root %s\n", alias, install.CodeHooksDir, kbRoot)
 	}
 	return 0
 }

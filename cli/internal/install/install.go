@@ -17,7 +17,7 @@ import (
 	"github.com/estebanforge/pylons/cli/internal/resolve"
 )
 
-//go:embed assets/pre-commit assets/pre-push assets/prepare-commit-msg
+//go:embed assets/pre-commit assets/pre-push assets/prepare-commit-msg assets/code-pre-commit
 var assets embed.FS
 
 var hookNames = []string{"pre-commit", "pre-push", "prepare-commit-msg"}
