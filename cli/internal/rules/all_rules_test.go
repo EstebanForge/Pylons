@@ -64,7 +64,7 @@ Unlinked doc.
 	for _, f := range findings {
 		got[f.RuleID] = true
 	}
-	for _, want := range []string{"PYLON004", "PYLON005", "PYLON013", "PYLON019", "PYLON034"} {
+	for _, want := range []string{"PYLON004", "PYLON005", "PYLON013", "PYLON019"} {
 		if !got[want] {
 			t.Errorf("expected %s to fire; got %+v", want, findings)
 		}
@@ -151,7 +151,7 @@ C.
 R.
 `)
 
-	findings := Lint(kb, LintOptions{HasCode: true})
+	findings := Lint(kb, LintOptions{HasCode: true, HeadTS: 1800000000})
 	got := map[string]bool{}
 	for _, f := range findings {
 		got[f.RuleID] = true
@@ -218,7 +218,7 @@ reaudit: 2020-01-01
 	// Ticket with terminal status outside archive (PYLON007)
 	mustWrite(t, filepath.Join(kb, "tickets/T001-done.md"), "---\ntitle: \"Done ticket\"\ntype: ticket\nstatus: done\n---\n\n# Done ticket\n")
 
-	findings := Lint(kb, LintOptions{HasCode: false})
+	findings := Lint(kb, LintOptions{HasCode: false, HeadTS: 1800000000})
 	got := map[string]bool{}
 	for _, f := range findings {
 		got[f.RuleID] = true

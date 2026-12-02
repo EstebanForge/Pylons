@@ -10,7 +10,6 @@ date: YYYY-MM-DD              # When the decision was made
 deciders: []                  # Who decided
 ticket: []
 supersedes: []
-superseded_by: []
 artifact: ""
 links: []
 asana: []                    # Ticket(s) prompting the decision

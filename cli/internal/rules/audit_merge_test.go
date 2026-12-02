@@ -29,7 +29,7 @@ reaudit: 2020-01-01
 |---|---|---|---|
 | F1 | high | Issue | invalid_state |
 `)
-	findings := Lint(kb, LintOptions{})
+	findings := Lint(kb, LintOptions{HeadTS: 1800000000})
 	for _, f := range findings {
 		if f.RuleID == "PYLON030" {
 			t.Errorf("audit doc must not be judged by the investigation filename rule: %+v", f)
@@ -61,7 +61,7 @@ func TestAuditTerminalStatusesArchiveInInvestigations(t *testing.T) {
 		{"investigations/archive/done-audit.md", "withdrawn", ""},
 	} {
 		mustWrite(t, filepath.Join(kb, filepath.FromSlash(tc.rel)), "---\ntitle: \"A\"\ntype: audit\nstatus: "+tc.status+"\n---\n\n# A\n")
-		findings := Lint(kb, LintOptions{})
+		findings := Lint(kb, LintOptions{HeadTS: 1800000000})
 		var fired bool
 		for _, f := range findings {
 			if f.RuleID == tc.wantPY {

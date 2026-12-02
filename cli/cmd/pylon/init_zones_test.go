@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// Every top-level doc zone ships an AGENTS.md entry point, so a fresh KB does
-// not advise PYLON034 the moment a user drops a document in a zone.
+// Every top-level doc zone ships an AGENTS.md entry point, so a fresh
+// KB indexes cleanly from the first document.
 func TestInitSeedsZoneAgentGuides(t *testing.T) {
 	dir := t.TempDir()
 	if code := cmdInit(dir); code != 0 {

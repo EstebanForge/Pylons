@@ -4,7 +4,7 @@ A miniature pylon showing the declared formats end to end: a domain entity with 
 
 Run the checks from your pylon root:
 
-    ./bin/pylon lint --pylons examples/ledger --parity
+    ./bin/pylon lint --pylons examples/ledger
     ./bin/pylon brief --pylons examples/ledger
 
 The ledger lints with zero findings. Change a triple in `svc/shipments.go` without updating the declaration, and lint exits 1 with `PYLON054 TRANSITION_MISMATCH`.

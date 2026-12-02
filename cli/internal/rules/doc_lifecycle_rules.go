@@ -32,18 +32,17 @@ func parseYAMLFrontMatter(content string, dst any) bool {
 	return yaml.Unmarshal([]byte(front), dst) == nil
 }
 
-func scanLifecycleRules(kbRoot string, docs []corpusDoc, cfg config.Config, hasCode bool) []report.Finding {
+func scanLifecycleRules(kbRoot string, docs []corpusDoc, cfg config.Config, hasCode bool, headTS int64) []report.Finding {
 	var out []report.Finding
+	var anchor string
+	if headTS != 0 {
+		anchor = time.Unix(headTS, 0).UTC().Format("2006-01-02")
+	}
 	for _, d := range docs {
 		rootZone, _, _ := strings.Cut(d.rel, "/")
 		base := filepath.Base(d.rel)
 		if base == "README.md" || base == "AGENTS.md" {
 			continue
-		}
-		// Recall hygiene: search and map serve non-archived docs, so a
-		// superseded doc outside an archive keeps answering queries.
-		if len(d.meta.SupersededBy) > 0 && !strings.Contains(d.rel, "/archive/") {
-			out = append(out, advFinding("PYLON066", d.rel, "doc declares superseded_by but sits outside an archive folder; recall still serves it"))
 		}
 
 		switch rootZone {
@@ -77,7 +76,7 @@ func scanLifecycleRules(kbRoot string, docs []corpusDoc, cfg config.Config, hasC
 			out = append(out, ReviewPlan(kbRoot, d.rel)...)
 		case "investigations":
 			if d.meta.Type == "audit" {
-				out = append(out, checkAuditDoc(d)...)
+				out = append(out, checkAuditDoc(d, anchor)...)
 				break
 			}
 			if !invFilenameRe.MatchString(base) {
@@ -96,7 +95,7 @@ func scanLifecycleRules(kbRoot string, docs []corpusDoc, cfg config.Config, hasC
 			}
 		}
 	}
-	out = append(out, CheckStaleness(kbRoot, "", false)...)
+	out = append(out, CheckStaleness(kbRoot, "", false, headTS)...)
 	return out
 }
 
@@ -110,7 +109,7 @@ func avoidListed(avoid resolve.StringOrList) bool {
 	return false
 }
 
-func checkAuditDoc(d corpusDoc) []report.Finding {
+func checkAuditDoc(d corpusDoc, anchor string) []report.Finding {
 	var out []report.Finding
 	if d.meta.Status == "active" {
 		raw := strings.TrimSpace(d.meta.Reaudit)
@@ -120,7 +119,7 @@ func checkAuditDoc(d corpusDoc) []report.Finding {
 			switch {
 			case !reauditDateRe.MatchString(raw):
 				out = append(out, advFinding("PYLON026", d.rel, "unparsable reaudit date "+raw+" (want YYYY-MM-DD)"))
-			case raw < time.Now().Format("2006-01-02"):
+			case anchor != "" && raw < anchor:
 				out = append(out, advFinding("PYLON026", d.rel, "active audit reaudit date "+raw+" is overdue"))
 			}
 		}

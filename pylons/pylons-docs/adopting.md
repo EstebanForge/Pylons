@@ -62,7 +62,7 @@ Four facts keep the migration honest:
 - The package catalog is the docs, not the registry: a `depends_on:` name with no `packages/*.md` doc of `type: package` is an unknown package (PYLON013). Write one stub doc per third-party name.
 - Contract kinds are closed: `file`, `glob`, `symbol`, `route`, `cli`, `event`, `schema`, plus enabled extensions. Remap foreign kinds before lint (`rest-route` to `route`, `template-glob` to `glob`).
 - Quirk `sources:` name code and resolve against the ledger root or a project. Rewrite stack-relative paths to `repo://<alias>/<path>`.
-- Absorb the prose debt once with `pylon lint --update-baseline`, then wire the gates. Advisory counts still escalate under `--ci`.
+- Absorb the prose debt once with `pylon lint --update-baseline`, then wire the gates. Advisories exit 0; the ratchet keeps the budget from growing.
 
 ## The ratchet, not the switch
 

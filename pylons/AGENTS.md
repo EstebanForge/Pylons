@@ -26,8 +26,8 @@ Pylons documents reference files with URI schemes, never machine paths.
 
 ## CLI Commands
 
-- `pylon lint [--changed] [--doc-only] [--fix] [--parity] [--update-baseline] [--ci] [--format=human|json|sarif]` - judge the ledger, or the staged docs, against every rule.
-- `pylon contract <plan> [--ci] [--format=human|json|sarif]` - resolve one plan's typed contracts against real code.
+- `pylon lint [--changed] [--doc-only] [--fix] [--update-baseline] [--format=human|json|sarif]` - judge the ledger, or the staged docs, against every rule. Advisories exit 0; FORCED findings exit 1.
+- `pylon contract <plan> [--format=human|json|sarif]` - resolve one plan's typed contracts against real code.
 - `pylon check <paths...> [--plan <plan>] [--stop-block] [--format=human|json|sarif]` - ground-check specific paths before editing them. `--plan` holds that active plan as yours.
 - `pylon brief [--format=human|json]` - one-line orientation: root, projects, extensions, doc count.
 - `pylon context <paths...> [--plan <plan>] [--preamble] [--format=human|json]` - load the docs and contracts that surround given paths.
@@ -43,9 +43,7 @@ Pylons documents reference files with URI schemes, never machine paths.
 - `pylon review release-surface --pinned-releases <dir> [--base <ref>]` - compare pinned release surfaces against HEAD.
 - `pylon review gate-surface [--base <ref>]` - flag edits to the gates themselves.
 - `pylon review annotations --from <file|-> [--path-prefix <p>]` - convert findings into GitHub check annotations for CI.
-- `pylon harvest pr --diff <patch|-> [--metadata <json>] [--record <file>]` - extract symbol and quirk candidates from a merged PR's diff.
-- `pylon review retro --findings <file|-> [--window <period>] [--min <n>] [--shape <s>]` - turn repeated review findings into one promotion candidate.
-- `pylon review utility [--prune] [--promote]` - score ledger docs by citations and injection telemetry; prune stale quirks, promote cited conventions.
+- `pylon harvest pr --diff <patch|-> [--metadata <json>]` - extract symbol and quirk candidates from a merged PR's diff.
 - `pylon sync [--detached]` - fetch origin in the background and fast-forward when the tree is clean.
 - `pylon review-brief <plan> [--stdout] [--base <ref>] [--validate <file> | --validate-resolutions <file>]` - generate a reviewer packet for a plan.
 - `pylon protocol [list|<name>] [--template <path>]` - render an agent protocol (`reflect` is the hygiene pass; `agent` is the session loop).
@@ -57,7 +55,6 @@ Pylons documents reference files with URI schemes, never machine paths.
 - `pylon manifest [rules|packages|product] [--check]` - write or verify the generated manifest schemas.
 - `pylon self-update --from <dir> [--dry-run] [--force]` - apply a staged release, protecting user edits.
 - `pylon explain <rule_id>` - print one rule's semantics and fix hint.
-- `pylon aroma search|recommend --corpus <dir> (--lines <path>:a-b | --snippet <file|-> | --diff <file|->) [--json]` - structural code-similarity search over indexed projects.
 - `pylon install` - wire the gate hooks into this ledger's git repository.
 - `pylon init [dir]` - scaffold a fresh pylon.
 - `pylon new <type> <name> [--title <t>] [--number]` - create a typed document from the ledger's own template.

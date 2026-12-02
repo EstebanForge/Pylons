@@ -75,7 +75,7 @@ Every session starts by reading the map (`pylon brief`, `pylon map`) instead of 
 
 `examples/ledger` is a miniature ledger (one machine, one plan, one quirk, and the Go code they check) plus a runnable parity plugin. Lint it, break it, and watch the checker catch the drift:
 
-    pylons/bin/pylon lint --pylons examples/ledger --parity
+    pylons/bin/pylon lint --pylons examples/ledger
 
 ## Quick start
 

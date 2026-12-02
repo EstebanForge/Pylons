@@ -32,11 +32,11 @@ var updatedLineRe = regexp.MustCompile(`(?m)^(updated:[ \t]*)(?:"[^"\n]+"|'[^'\n
 
 // CheckPlanContract validates all contract entries, falsifiers, and test refs in a plan document.
 func CheckPlanContract(kbRoot, planArg string, allowExternal bool) ([]report.Finding, error) {
-	return CheckPlanContractWithOptions(kbRoot, planArg, allowExternal, false)
+	return CheckPlanContractWithOptions(kbRoot, planArg, allowExternal)
 }
 
 // CheckPlanContractWithOptions validates plan contracts with optional strict-proof promotion.
-func CheckPlanContractWithOptions(kbRoot, planArg string, allowExternal, strictProofs bool) ([]report.Finding, error) {
+func CheckPlanContractWithOptions(kbRoot, planArg string, allowExternal bool) ([]report.Finding, error) {
 	cfg, err := config.Load(kbRoot)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func CheckPlanContractWithOptions(kbRoot, planArg string, allowExternal, strictP
 		return nil, fmt.Errorf("%s is not a valid plan document", rel)
 	}
 	findings := checkContracts(kbRoot, rel, content, cfg, allowExternal)
-	strict := strictProofs || cfg.StrictProofs
+	strict := cfg.StrictProofs
 	if strict {
 		findings = append(findings, checkPlanEvidenceAndFalsifiers(kbRoot, rel, pf, cfg, LintOptions{
 			HasCode:       true,
@@ -76,13 +76,19 @@ func CheckPlanContractWithOptions(kbRoot, planArg string, allowExternal, strictP
 
 // CheckStaleness checks package docs (or all packages) for outdated updated: dates.
 // When fix is true, stale updated: dates are bumped to today.
-func CheckStaleness(kbRoot, pkgFilter string, fix bool) []report.Finding {
+func CheckStaleness(kbRoot, pkgFilter string, fix bool, headTS int64) []report.Finding {
 	pkgDir := filepath.Join(kbRoot, "packages")
 	entries, err := os.ReadDir(pkgDir)
 	if err != nil {
 		return nil
 	}
-	now := time.Now()
+	ts := headTS
+	if ts == 0 {
+		// No git anchor: the staleness verdict would be wall-clock driven,
+		// so it stays silent instead of judging against today.
+		return nil
+	}
+	now := time.Unix(ts, 0).UTC()
 	today := now.Format("2006-01-02")
 	var findings []report.Finding
 	for _, e := range entries {
@@ -107,7 +113,7 @@ func CheckStaleness(kbRoot, pkgFilter string, fix bool) []report.Finding {
 		if err != nil {
 			continue
 		}
-		daysOld := int(time.Since(updated) / (24 * time.Hour))
+		daysOld := int(now.Sub(updated) / (24 * time.Hour))
 		if daysOld > stalenessMaxDays {
 			if fix {
 				patched := patchUpdatedFrontMatter(content, today)
@@ -283,10 +289,10 @@ func postmortemFindings(kbRoot, rel, content string, cfg config.Config, checkSou
 		}
 	}
 	if token := strings.TrimSpace(fm.AIAuthoredContributed); token != "" && !aiAuthoredTokens[token] {
-		findings = append(findings, errFinding("PYLON041", rel, 1, "ai_authored_contributed must be one of yes|no|unknown, got "+token))
+		findings = append(findings, advFinding("PYLON041", rel, "ai_authored_contributed must be one of yes|no|unknown, got "+token))
 	}
 	if token := strings.TrimSpace(fm.VolumePressure); token != "" && !volumePressureTokens[token] {
-		findings = append(findings, errFinding("PYLON041", rel, 1, "volume_pressure must be one of review|test|rollout|observability|none, got "+token))
+		findings = append(findings, advFinding("PYLON041", rel, "volume_pressure must be one of review|test|rollout|observability|none, got "+token))
 	}
 	if checkSources {
 		for _, src := range fm.Sources {

@@ -41,9 +41,8 @@ var errParityTransport = errors.New("parity transport failure")
 type tripleKey struct{ from, event, to string }
 
 // scanMachineDeclarations judges the declared side only: shape,
-// triple references, and the machine graph. It runs with or without
-// --parity, so a declared machine is checked before its code side is
-// bound.
+// triple references, and the machine graph. It runs on every lint, so
+// a declared machine is checked before its code side is bound.
 func scanMachineDeclarations(docs []corpusDoc) []report.Finding {
 	seen := map[string]string{}
 	var out []report.Finding
@@ -201,8 +200,8 @@ func nonEmptyList(list []string) []string {
 
 // machineParityFindings compares declared machines against the code
 // side: the states set check through the shipped set-check rules and
-// the triple comparison through the transition extractors. Runs under
-// lint --parity only.
+// the triple comparison through the transition extractors. Runs on
+// every lint that can read the project source.
 func machineParityFindings(kbRoot string, cfg config.Config, allowExternal bool) []report.Finding {
 	var out []report.Finding
 	_ = filepath.WalkDir(filepath.Join(kbRoot, "domain"), func(p string, d os.DirEntry, err error) error {

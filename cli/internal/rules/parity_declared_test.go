@@ -202,7 +202,7 @@ func TestMachineTerminalWithOutgoingTransitionFails(t *testing.T) {
 		})
 		fs := Lint(kb, LintOptions{})
 		if !hasRule(fs, "PYLON072") {
-			t.Fatalf("Lint without --parity must yield PYLON072, got %+v", fs)
+			t.Fatalf("plain Lint must yield PYLON072, got %+v", fs)
 		}
 	})
 }

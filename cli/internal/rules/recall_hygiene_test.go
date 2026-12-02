@@ -11,10 +11,10 @@ import (
 	"github.com/estebanforge/pylons/cli/internal/report"
 )
 
-// Recall hygiene: a doc that declares superseded_by still answers
-// search and map queries while it lives outside an archive folder,
-// so agents keep citing dead conclusions. The ledger treats archives
-// as the only recall surface for superseded knowledge.
+// Recall hygiene: a superseded doc still answers search and map
+// queries while it lives outside an archive folder, so agents keep
+// citing dead conclusions. The superseded set is the computed inverse
+// of the supersedes graph, never a stored key.
 func TestLintFlagsSupersededOutsideArchive(t *testing.T) {
 	kb := t.TempDir()
 	write := func(rel, body string) {
@@ -27,17 +27,17 @@ func TestLintFlagsSupersededOutsideArchive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	decision := func(title, supersededBy string) string {
-		fm := "---\ntitle: " + title + "\ntype: decision\nstatus: accepted\ncreated: 2026-11-26\nupdated: 2026-11-26\nowners: [Pylons]\ntags: []\n"
-		if supersededBy != "" {
-			fm += "superseded_by: [" + supersededBy + "]\n"
+	decision := func(title, status, supersedes string) string {
+		fm := "---\ntitle: " + title + "\ntype: decision\nstatus: " + status + "\ncreated: 2026-11-26\nupdated: 2026-11-26\nowners: [Pylons]\ntags: []\n"
+		if supersedes != "" {
+			fm += "supersedes: [" + supersedes + "]\n"
 		}
 		return fm + "---\n\nDecision body.\n"
 	}
 	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
-	write(filepath.Join("decisions", "a0001-old-way.md"), decision("Old way", "decisions/a0002-new-way.md"))
-	write(filepath.Join("decisions", "a0002-new-way.md"), decision("New way", ""))
-	write(filepath.Join("decisions", "archive", "a0000-oldest.md"), decision("Oldest", "decisions/a0002-new-way.md"))
+	write(filepath.Join("decisions", "a0001-old-way.md"), decision("Old way", "superseded", ""))
+	write(filepath.Join("decisions", "a0002-new-way.md"), decision("New way", "accepted", "decisions/a0001-old-way.md"))
+	write(filepath.Join("decisions", "archive", "a0000-oldest.md"), decision("Oldest", "superseded", ""))
 
 	findings := Lint(kb, LintOptions{HasCode: false})
 	var hits []report.Finding
@@ -73,7 +73,12 @@ func TestLintFlagsContractClaimCollisions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
+	if err := os.MkdirAll(filepath.Join(kb, "manifests"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kb, "manifests", "pylons.yaml"), []byte("version: 1\nschemes: []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// Twice in one doc, then again from a second doc: both extras flag.
 	write(filepath.Join("packages", "alpha.md"), "exposes:\n  - kind: func\n    id: alpha.DoThing\n  - kind: func\n    id: alpha.DoThing\n")
 	write(filepath.Join("packages", "beta.md"), "exposes:\n  - kind: func\n    id: alpha.DoThing\n")

@@ -24,7 +24,7 @@ func TestEnforcedByAndQuirkGuardPointer(t *testing.T) {
 		mustWriteFile(t, filepath.Join(kb, "conventions", "valid.md"), "---\ntitle: Valid\ntype: convention\nslug: conv.a.valid\nlevel: MUST\nstatus: enforced\ncreated: 2026-01-01\nupdated: 2026-01-01\nowners: [Team]\nticket: []\napplies_to: [all]\nenforced_by: [repo://app/rule.go]\nsupersedes: []\nartifact: \"\"\nanti_patterns: []\ndescription: d\ntags: [conventions]\n---\n\n## Rule\n\nR.\n\n## Rationale\n\nW.\n")
 		mustWriteFile(t, filepath.Join(kb, "conventions", "accepted.md"), "---\ntitle: Accepted\ntype: convention\nslug: conv.a.accepted\nlevel: SHOULD\nstatus: accepted\ncreated: 2026-01-01\nupdated: 2026-01-01\nowners: [Team]\nticket: []\napplies_to: [all]\nsupersedes: []\nartifact: \"\"\nanti_patterns: []\ndescription: d\ntags: [conventions]\n---\n\n## Rule\n\nR.\n\n## Rationale\n\nW.\n")
 
-		findings := Lint(kb, LintOptions{HasCode: true})
+		findings := Lint(kb, LintOptions{HasCode: true, HeadTS: 1767225600 + 40*86400})
 		got := map[string]int{}
 		for _, f := range findings {
 			if f.RuleID == "PYLON031" {
@@ -62,7 +62,7 @@ func TestEnforcedByAndQuirkGuardPointer(t *testing.T) {
 		mustWriteFile(t, filepath.Join(kb, "quirks", "valid-conv.md"), "---\ntitle: Q7\ntype: quirk\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-01-01\nowners: [Team]\npackage: \"\"\ndescription: d\nsources: []\ncontracts: []\nguard: convention\nlinks: [pylon://conventions/rule.md]\ntags: []\n---"+quirkBody)
 		mustWriteFile(t, filepath.Join(kb, "quirks", "accepted-risk.md"), "---\ntitle: Q8\ntype: quirk\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-01-01\nowners: [Team]\npackage: \"\"\ndescription: d\nsources: []\ncontracts: []\nguard: accepted-risk\nguardrail: \"\"\ntags: []\n---"+quirkBody)
 
-		findings := Lint(kb, LintOptions{HasCode: true})
+		findings := Lint(kb, LintOptions{HasCode: true, HeadTS: 1767225600 + 40*86400})
 		got := map[string]int{}
 		for _, f := range findings {
 			if f.RuleID == "PYLON031" {

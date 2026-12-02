@@ -47,7 +47,7 @@ func TestCheckTargetProtectedGlobCatchesUnwrittenFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(kb, "manifests"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := "version: 1\nextensions: [go]\nprojects:\n  svc:\n    path: svc-link\nprotected:\n  - {glob: src/**, owner: human-only}\n"
+	manifest := "version: 1\nextensions: [go]\nprojects:\n  svc:\n    path: svc-link\n"
 	// The link must be live: a dangling link leaves both comparison
 	// sides unresolved and the test passes without exercising the bug.
 	if err := os.MkdirAll(filepath.Join(kb, "svc"), 0o755); err != nil {

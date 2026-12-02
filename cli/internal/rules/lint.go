@@ -27,9 +27,10 @@ type LintOptions struct {
 	Fix           bool
 	ChangedOnly   bool
 	AllowExternal bool
-	// Parity runs the opt-in declared-vs-code set checks on top of the
-	// standard pass.
-	Parity       bool
+	// HeadTS is the HEAD commit time (unix seconds) that anchors every
+	// day-window verdict; 0 means no anchor (non-git ledger), so the
+	// windows stay silent instead of judging against the wall clock.
+	HeadTS       int64
 	StrictProofs bool
 }
 
@@ -73,6 +74,7 @@ func isRootSkippedDir(kbRoot, dirPath string) bool {
 // Lint runs deterministic checks across all markdown files in kbRoot.
 func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	kbRoot = resolve.EvalRoot(kbRoot)
+	opts = resolveHeadTS(kbRoot, opts)
 	// Every PYLON064 surface (lint, both gates) flows through here, so
 	// the ledger's own templates extend the key registry once per run.
 	_ = resolve.LoadLedgerTemplates(kbRoot)
@@ -193,7 +195,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 		findings = append(findings, scanReferenceStaleness(kbRoot, rawDocs, cfg)...)
 	}
 	findings = append(findings, scanPlanAndQuirkRules(kbRoot, docs, cfg, opts)...)
-	findings = append(findings, scanLifecycleRules(kbRoot, docs, cfg, opts.HasCode)...)
+	findings = append(findings, scanLifecycleRules(kbRoot, docs, cfg, opts.HasCode, opts.HeadTS)...)
 	findings = append(findings, scanContractClaims(docs)...)
 	findings = append(findings, scanAliasClaims(docs)...)
 	if !opts.ChangedOnly {
@@ -207,7 +209,7 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 	if opts.HasCode {
 		findings = append(findings, scanMachineFormalProofs(kbRoot, cfg, docs, opts.AllowExternal)...)
 	}
-	if opts.Parity && opts.HasCode {
+	if opts.HasCode {
 		findings = append(findings, lintParity(kbRoot, cfg, opts.AllowExternal)...)
 	}
 	if opts.StrictProofs || cfg.StrictProofs {
@@ -357,7 +359,7 @@ func scanAliasClaims(docs []corpusDoc) []report.Finding {
 		// The same dead set the invalidation sweep uses: history stops
 		// owning its name, so a successor claims the form without a
 		// FORCED collision against a renamed-out predecessor.
-		if strings.Contains(d.rel, "/archive/") || d.meta.Status == "superseded" || len(d.meta.SupersededBy) > 0 {
+		if strings.Contains(d.rel, "/archive/") || d.meta.Status == "superseded" {
 			continue
 		}
 		if d.meta.Type != "domain-entity" {
@@ -388,11 +390,10 @@ func scanAliasClaims(docs []corpusDoc) []report.Finding {
 
 // scanInvalidationSweep walks explicit edges one hop. A live record
 // still linking to, or depending on, a dead record (superseded status,
-// superseded_by set, or archived) keeps serving the dead premise to
-// every agent that follows the edge. The supersession pair check keeps
-// both directions named: one side alone loses the replacement chain.
-// Prose mentions are not edges, and transitive closure stays out: one
-// dead premise would flood the chain and hide the doc to fix first.
+// superseded by another document, or archived) keeps serving the dead
+// premise to every agent that follows the edge. Prose mentions are not
+// edges, and transitive closure stays out: one dead premise would flood
+// the chain and hide the doc to fix first.
 func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 	// pylon is the only scheme the engine resolves; declared schemes
 	// are grammar-check-only by the pylons.yaml contract, so a legacy
@@ -419,8 +420,6 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 			deadRel[d.rel] = "archived"
 		case d.meta.Status == "superseded":
 			deadRel[d.rel] = "status superseded"
-		case len(d.meta.SupersededBy) > 0:
-			deadRel[d.rel] = "superseded by " + strings.Join(d.meta.SupersededBy, ", ")
 		default:
 			live[d.rel] = true
 		}
@@ -442,7 +441,7 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 		}
 	}
 	// resolveRef maps one frontmatter reference (a links entry, a
-	// supersedes or superseded_by filename, a scheme URI) onto the
+	// supersedes filename, a scheme URI) onto the
 	// corpus path it names. Only ledger schemes (declared plus pylon)
 	// resolve; fragments and queries strip; candidates: doc-dir
 	// relative, the doc's archive sibling, the parent directory (a
@@ -535,74 +534,26 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 			out = append(out, advisoryFinding("PYLON069", d.rel, 1, "still holds dead premise: "+strings.Join(held, "; ")))
 		}
 	}
-	// supersedesTo and supersededByTo report whether every entry
-	// resolved: an unresolved reference is unknown, never a missing
-	// back-link, or a moved archive would take the blame.
-	supersedesTo := func(d corpusDoc) (map[string]bool, bool) {
-		m := map[string]bool{}
-		ok := true
+	// supersededSet is the computed inverse of the supersedes graph: a
+	// doc is superseded when a LIVE doc names it in supersedes (a dead
+	// successor that was itself reverted must not kill its reinstated
+	// predecessor), and a doc never supersedes itself. The inverse is
+	// derived, never stored in frontmatter.
+	supersededSet := map[string]string{}
+	for _, d := range docs {
+		if !live[d.rel] {
+			continue
+		}
 		for _, e := range d.meta.Supersedes {
 			rel, resolved := resolveRef(e, d.rel)
-			if !resolved {
-				ok = false
-				continue
+			if resolved && rel != d.rel {
+				supersededSet[rel] = d.rel
 			}
-			m[rel] = true
 		}
-		return m, ok
 	}
-	supersededByTo := func(d corpusDoc) (map[string]bool, bool) {
-		m := map[string]bool{}
-		ok := true
-		for _, e := range d.meta.SupersededBy {
-			rel, resolved := resolveRef(e, d.rel)
-			if !resolved {
-				ok = false
-				continue
-			}
-			m[rel] = true
-		}
-		return m, ok
-	}
-	seenPair := map[string]bool{}
-	pairFinding := func(file, msg string) {
-		key := file + "\x00" + msg
-		if seenPair[key] {
-			return
-		}
-		seenPair[key] = true
-		out = append(out, advisoryFinding("PYLON070", file, 1, msg))
-	}
-	for _, b := range docs {
-		for _, e := range b.meta.SupersededBy {
-			aRel, ok := resolveRef(e, b.rel)
-			if !ok {
-				continue
-			}
-			a, found := byRel[aRel]
-			if !found || a.rel == b.rel {
-				continue
-			}
-			aTo, resolved := supersedesTo(a)
-			if !resolved || aTo[b.rel] {
-				continue
-			}
-			pairFinding(a.rel, "superseded_by from "+b.rel+" names this doc but supersedes does not name it back")
-		}
-		for _, e := range b.meta.Supersedes {
-			sRel, ok := resolveRef(e, b.rel)
-			if !ok {
-				continue
-			}
-			sDoc, found := byRel[sRel]
-			if !found || sDoc.rel == b.rel {
-				continue
-			}
-			sTo, resolved := supersededByTo(sDoc)
-			if !resolved || sTo[b.rel] {
-				continue
-			}
-			pairFinding(sDoc.rel, "supersedes names "+b.rel+" but its superseded_by does not name this doc back")
+	for _, d := range docs {
+		if successor, isSuperseded := supersededSet[d.rel]; isSuperseded && !strings.Contains(d.rel, "/archive/") {
+			out = append(out, advisoryFinding("PYLON066", d.rel, 1, "superseded by "+successor+" but still lives outside an archive folder; recall keeps serving the dead conclusion"))
 		}
 	}
 	return out
@@ -919,7 +870,7 @@ func checkSTE100(rel, body string) []report.Finding {
 				if len(head) > 8 {
 					head = head[:8]
 				}
-				out = append(out, errFinding("PYLON006", rel, idx+1, "sentence exceeds "+strconv.Itoa(limit)+" words under ASD-STE100: "+strings.Join(head, " ")))
+				out = append(out, advisoryFinding("PYLON006", rel, idx+1, "sentence exceeds "+strconv.Itoa(limit)+" words under ASD-STE100: "+strings.Join(head, " ")))
 				break
 			}
 		}
@@ -1100,4 +1051,33 @@ func advisoryFinding(ruleID, file string, line int, msg string) report.Finding {
 		Line:     line,
 		Message:  msg,
 	}
+}
+
+// headCommitTS returns the HEAD commit time (unix seconds) for the
+// ledger's git repo, or 0 when the ledger is not a git repo. It is the
+// only clock every day-window verdict may read, so a FORCED result
+// never depends on when the command ran.
+func headCommitTS(kbRoot string) int64 {
+	out, err := resolve.GitRun(kbRoot, nil, "show", "-s", "--format=%ct", "HEAD")
+	if err != nil {
+		return 0
+	}
+	ts, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return ts
+}
+
+// HeadCommitTS is the exported anchor query for CLI review commands
+// that run outside Lint: the same clock every window verdict reads.
+func HeadCommitTS(kbRoot string) int64 { return headCommitTS(kbRoot) }
+
+// resolveHeadTS fills in an unset anchor from the ledger's git repo so
+// gate, CLI, and ratchet callers share one source of truth.
+func resolveHeadTS(kbRoot string, opts LintOptions) LintOptions {
+	if opts.HeadTS == 0 {
+		opts.HeadTS = headCommitTS(kbRoot)
+	}
+	return opts
 }

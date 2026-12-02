@@ -28,7 +28,7 @@ func TestListAndRenderEmbeddedReflect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render(reflect) failed: %v", err)
 	}
-	for _, want := range []string{"Reflection Time", "/tmp/kb", "core-api", "go, typescript", "./bin/pylon lint --ci"} {
+	for _, want := range []string{"Reflection Time", "/tmp/kb", "core-api", "go, typescript", "./bin/pylon lint"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected rendered reflect to contain %q", want)
 		}

@@ -63,7 +63,7 @@ Track counts and paths across phases:
 
 1. Run baseline diagnostics:
    - `{{.Bin}} brief`
-   - `{{.Bin}} lint --ci --format json`
+   - `{{.Bin}} lint --format json`
    - `{{.Bin}} map --all --json`
    - `{{.Bin}} staleness`
 2. Record initial finding counts and doc counts per zone.
@@ -130,7 +130,7 @@ Track counts and paths across phases:
 1. **Manifests**:
    - Refresh `manifests/` with `{{.Bin}} manifest rules` and `{{.Bin}} manifest packages`, and verify both with `--check`.
 2. **Final Gate** (record exit codes and before/after delta):
-   - `{{.Bin}} lint --ci` (must exit 0, or report remaining manual items)
+   - `{{.Bin}} lint` (must exit 0; only FORCED findings fail, or report remaining manual items)
    - `{{.Bin}} review postmortem --check-sources`
    - `{{.Bin}} staleness`
    - `{{.Bin}} map --all --json` (compare against Phase 1 baseline)

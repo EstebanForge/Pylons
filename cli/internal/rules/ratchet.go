@@ -100,9 +100,6 @@ func RunRatchet(kbRoot string, opts RatchetOptions) ([]report.Finding, error) {
 				Message:     "no advisory baseline; the ratchet adopts on the first --update",
 				Remediation: "Run pylon review ratchet --update to create manifests/ratchet.json, review it, and commit it.",
 			}}
-			if cfgErr == nil {
-				out = append(out, checkProofCoverageFloor(cfg, cov)...)
-			}
 			return out, nil
 		}
 		return nil, err
@@ -118,33 +115,7 @@ func RunRatchet(kbRoot string, opts RatchetOptions) ([]report.Finding, error) {
 			out = append(out, ratchetRegression(key, counts[key], base, findings))
 		}
 	}
-	if cfgErr == nil {
-		out = append(out, checkProofCoverageFloor(cfg, cov)...)
-	}
 	return out, nil
-}
-
-func checkProofCoverageFloor(cfg config.Config, cov ProofCoverage) []report.Finding {
-	if cfg.MinProofCoverage == nil {
-		return nil
-	}
-	total := cov.TotalStableContracts + cov.TotalMachines
-	if total == 0 {
-		return nil
-	}
-	proven := cov.ProvenContracts + cov.ProvenMachines
-	ratio := float64(proven) / float64(total)
-	if ratio < *cfg.MinProofCoverage {
-		return []report.Finding{{
-			RuleID:   "PYLON079",
-			Severity: report.SeverityError,
-			Grade:    report.GradeForced,
-			File:     "manifests/ratchet.json",
-			Line:     1,
-			Message:  fmt.Sprintf("proof coverage %.2f%% (%d/%d) is below min_proof_coverage %.2f%%", ratio*100, proven, total, *cfg.MinProofCoverage*100),
-		}}
-	}
-	return nil
 }
 
 func roundRatio4(num, den int) float64 {

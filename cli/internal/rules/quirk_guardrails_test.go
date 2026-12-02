@@ -261,11 +261,11 @@ func TestQuirkGuardrailsSortedDistinctAcrossTargets(t *testing.T) {
 func TestQuirkGuardSkipsEntryDocs(t *testing.T) {
 	old := resolve.DocMeta{Type: "reference", Status: "active", Created: "2026-07-15"}
 	entry := corpusDoc{rel: "quirks/AGENTS.md", meta: old}
-	if got := checkQuirkRules(entry); len(got) != 0 {
+	if got := checkQuirkRules(entry, 1800000000); len(got) != 0 {
 		t.Fatalf("entry guide must not trip the guard clock, got %v", got)
 	}
 	quirk := corpusDoc{rel: "quirks/q.md", meta: resolve.DocMeta{Type: "quirk", Status: "active", Created: "2026-07-15"}}
-	got := checkQuirkRules(quirk)
+	got := checkQuirkRules(quirk, 1800000000)
 	if len(got) != 1 || got[0].RuleID != "PYLON028" {
 		t.Fatalf("a real quirk without guard must still fire PYLON028, got %v", got)
 	}

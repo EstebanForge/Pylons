@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/estebanforge/pylons/cli/internal/config"
 	"github.com/estebanforge/pylons/cli/internal/report"
@@ -30,21 +29,13 @@ type TrendCommit struct {
 	ByRule       map[string]int `json:"by_rule"`
 }
 
-// TrendUtilitySummary captures citation and injection totals.
-type TrendUtilitySummary struct {
-	ScoredDocs      int `json:"scored_docs"`
-	TotalCitations  int `json:"total_citations"`
-	TotalInjections int `json:"total_injections"`
-}
-
 // TrendsReport is the deterministic output of pylon review trends.
 type TrendsReport struct {
-	Window  string              `json:"window"`
-	Package string              `json:"package,omitempty"`
-	Commits []TrendCommit       `json:"commits"`
-	ByRule  map[string]int      `json:"by_rule"`
-	Rework  []ReworkReport      `json:"rework"`
-	Utility TrendUtilitySummary `json:"utility"`
+	Window  string         `json:"window"`
+	Package string         `json:"package,omitempty"`
+	Commits []TrendCommit  `json:"commits"`
+	ByRule  map[string]int `json:"by_rule"`
+	Rework  []ReworkReport `json:"rework"`
 }
 
 const maxTrendCommits = 100
@@ -93,7 +84,6 @@ func ReviewTrends(kbRoot, pkgFilter, window string) (TrendsReport, error) {
 	}
 
 	var prevAdvisory int
-	lastTS := headTS
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -105,7 +95,6 @@ func ReviewTrends(kbRoot, pkgFilter, window string) (TrendsReport, error) {
 		}
 		sha, tsStr, subject := parts[0], parts[1], parts[2]
 		ts, _ := strconv.ParseInt(tsStr, 10, 64)
-		lastTS = ts
 
 		tc, err := trendForCommit(kbRoot, sha, ts, subject, pkgFilter)
 		if err != nil {
@@ -129,16 +118,6 @@ func ReviewTrends(kbRoot, pkgFilter, window string) (TrendsReport, error) {
 		rep.Rework = rework
 	}
 
-	refTime := time.Unix(lastTS, 0).UTC()
-	uRep, err := ReviewUtility(UtilityOptions{KBRoot: kbRoot, Now: refTime})
-	if err != nil {
-		return TrendsReport{}, fmt.Errorf("utility: %w", err)
-	}
-	rep.Utility.ScoredDocs = len(uRep.Scored)
-	for _, row := range uRep.Scored {
-		rep.Utility.TotalCitations += row.Citations
-		rep.Utility.TotalInjections += row.Injections
-	}
 	return rep, nil
 }
 

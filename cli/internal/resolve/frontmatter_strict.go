@@ -19,7 +19,7 @@ import (
 var TemplateKeys = map[string][]string{
 	"audit":         {"title", "type", "slug", "status", "remediation", "reaudit", "created", "updated", "owners", "ticket", "scope", "criteria", "artifact", "components", "asana", "applies_to", "description", "tags"},
 	"convention":    {"title", "type", "slug", "level", "status", "created", "updated", "owners", "ticket", "applies_to", "enforced_by", "supersedes", "artifact", "asana", "anti_patterns", "description", "tags"},
-	"decision":      {"title", "type", "status", "created", "updated", "owners", "ticket", "date", "deciders", "supersedes", "superseded_by", "artifact", "links", "asana", "description", "tags"},
+	"decision":      {"title", "type", "status", "created", "updated", "owners", "ticket", "date", "deciders", "supersedes", "artifact", "links", "asana", "description", "tags"},
 	"domain-entity": {"title", "type", "status", "created", "updated", "owners", "components", "aliases", "source_of_truth", "relationships", "states", "states_symbol", "machines", "avoid", "asana", "description", "tags"},
 	"investigation": {"title", "type", "status", "severity", "reproducible", "created", "updated", "owners", "ticket", "asana", "artifact", "target_release", "components", "links", "description", "tags"},
 	"package":       {"title", "type", "status", "created", "updated", "owners", "ticket", "package", "repo", "ref", "tier", "rollout", "depends_on", "components", "exposes", "protected", "asana", "clonable", "testable", "sources", "refs", "migrated_from", "description", "tags"},

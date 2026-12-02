@@ -274,6 +274,22 @@ func gatePrePush(kbRoot string) int {
 		fmt.Fprintln(os.Stderr, "pylon: corpus gate findings; fix before pushing")
 		return 1
 	}
+	// The advisory ratchet rides pre-push once a budget exists: new
+	// advisories block, accepted debt stays frozen in ratchet.json.
+	if _, err := os.Stat(filepath.Join(kbRoot, "manifests", "ratchet.json")); err == nil {
+		rFindings, err := rules.RunRatchet(kbRoot, rules.RatchetOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "pylon: ratchet: %v\n", err)
+			return 1
+		}
+		for _, f := range rFindings {
+			if f.Grade == report.GradeForced {
+				fmt.Fprintf(os.Stderr, "pylon: %s: %s\n", f.File, f.Message)
+				fmt.Fprintln(os.Stderr, "pylon: ratchet regression; fix the new advisories or re-baseline with review ratchet --update")
+				return 1
+			}
+		}
+	}
 	return 0
 }
 

@@ -16,21 +16,21 @@
   {
     "id": "PYLON004",
     "name": "orphan_document",
-    "severity": "error",
+    "severity": "advisory",
     "description": "Document has no incoming markdown or frontmatter link.",
     "fix_hint": "Link the document from a package, plan, or index."
   },
   {
     "id": "PYLON005",
     "name": "unlinked_domain_term",
-    "severity": "error",
+    "severity": "advisory",
     "description": "Domain entity term is mentioned without linking to domain/entities/.",
     "fix_hint": "Link the first mention to the entity document."
   },
   {
     "id": "PYLON006",
     "name": "ste100_violation",
-    "severity": "error",
+    "severity": "advisory",
     "description": "Sentence exceeds ASD-STE100 maximum length (25 words descriptive).",
     "fix_hint": "Split long sentences into short active-voice statements."
   },
@@ -210,13 +210,6 @@
     "fix_hint": "Replace machine paths with repo://<alias>/<path> or pylon://<path>."
   },
   {
-    "id": "PYLON034",
-    "name": "folder_entry_agents",
-    "severity": "advisory",
-    "description": "Zone folder has documents but no AGENTS.md entry point.",
-    "fix_hint": "Add an AGENTS.md guide in the zone folder."
-  },
-  {
     "id": "PYLON035",
     "name": "contract_verified_by",
     "severity": "error",
@@ -261,7 +254,7 @@
   {
     "id": "PYLON041",
     "name": "postmortem_field_token",
-    "severity": "error",
+    "severity": "advisory",
     "description": "Post-mortem field uses a token outside its closed vocabulary.",
     "fix_hint": "Use an allowed token from manifests/vocabulary.json."
   },
@@ -437,8 +430,8 @@
     "id": "PYLON066",
     "name": "superseded_not_archived",
     "severity": "advisory",
-    "description": "The doc declares superseded_by but still lives outside an archive folder, so search and map keep serving the dead conclusion.",
-    "fix_hint": "Move the doc to its zone's archive folder (pylon status does the rename), or clear superseded_by when the pointer is wrong."
+    "description": "Another document supersedes this one, but it still lives outside an archive folder, so search and map keep serving the dead conclusion.",
+    "fix_hint": "Move the doc to its zone's archive folder (pylon status does the rename)."
   },
   {
     "id": "PYLON067",
@@ -460,13 +453,6 @@
     "severity": "advisory",
     "description": "A live document still links to, or depends on, a dead record (superseded or archived), so agents following the edge keep citing a dead premise.",
     "fix_hint": "Repoint the link or depends_on entry at the live successor, or archive this doc too."
-  },
-  {
-    "id": "PYLON070",
-    "name": "supersession_pair_mismatch",
-    "severity": "advisory",
-    "description": "The supersession pair is one-sided: one doc names its successor or predecessor and the other does not name it back, so the replacement chain loses one direction.",
-    "fix_hint": "Add the missing supersedes or superseded_by entry so the pair names both directions."
   },
   {
     "id": "PYLON071",
@@ -523,13 +509,6 @@
     "severity": "error",
     "description": "Quirk guard: test, lint-rule, or convention lacks a resolving guardrail or convention pointer after 30 days.",
     "fix_hint": "Set guardrail: or verified_by: to a resolving file or symbol, or link a pylon://conventions/ target for guard: convention."
-  },
-  {
-    "id": "PYLON079",
-    "name": "proof_coverage_below_floor",
-    "severity": "error",
-    "description": "Proof coverage across stable contracts and machines dropped below min_proof_coverage.",
-    "fix_hint": "Add resolving verified_by: or falsified_by: pointers to contract.stable entries and machines:."
   },
   {
     "id": "PYLON080",

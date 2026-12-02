@@ -97,60 +97,6 @@ func TestLintFlagsDeadPremiseEdges(t *testing.T) {
 	}
 }
 
-// Supersession pairs name both directions: B carries superseded_by
-// naming A, and A's supersedes names B back. A one-sided pair loses
-// the replacement chain in one direction.
-func TestLintFlagsSupersessionPairMismatch(t *testing.T) {
-	kb := t.TempDir()
-	write := func(rel, body string) {
-		t.Helper()
-		path := filepath.Join(kb, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
-	// B says superseded_by A; A never names B back: finding on A.
-	write(filepath.Join("decisions", "new-way.md"),
-		"---\ntitle: New way\ntype: decision\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\nsuperseded_by: [old-way.md]\ntags: []\n---\n\nBody.\n")
-	write(filepath.Join("decisions", "old-way.md"),
-		"---\ntitle: Old way\ntype: decision\nstatus: superseded\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\ntags: []\n---\n\nBody.\n")
-	// Reverse: A supersedes B; B lacks superseded_by: finding on B.
-	write(filepath.Join("decisions", "succ-old.md"),
-		"---\ntitle: Succ old\ntype: decision\nstatus: superseded\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\nsupersedes: [succ-new.md]\ntags: []\n---\n\nBody.\n")
-	write(filepath.Join("decisions", "succ-new.md"),
-		"---\ntitle: Succ new\ntype: decision\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\ntags: []\n---\n\nBody.\n")
-	// Consistent pair: silence.
-	write(filepath.Join("decisions", "pair-new.md"),
-		"---\ntitle: Pair new\ntype: decision\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\nsupersedes: [pair-old.md]\ntags: []\n---\n\nBody.\n")
-	write(filepath.Join("decisions", "archive", "pair-old.md"),
-		"---\ntitle: Pair old\ntype: decision\nstatus: superseded\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\nsuperseded_by: [../pair-new.md]\ntags: []\n---\n\nBody.\n")
-
-	pairHits := map[string]string{}
-	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
-		if f.RuleID == "PYLON070" {
-			pairHits[f.File] = f.Message
-		}
-	}
-	if len(pairHits) != 2 {
-		t.Fatalf("PYLON070 hits = %d (%v), want 2", len(pairHits), pairHits)
-	}
-	if msg, ok := pairHits[filepath.Join("decisions", "old-way.md")]; !ok || !strings.Contains(msg, "new-way.md") {
-		t.Fatalf("missing-side finding on old-way.md wrong: %q", msg)
-	}
-	if msg, ok := pairHits[filepath.Join("decisions", "succ-new.md")]; !ok || !strings.Contains(msg, "succ-old.md") {
-		t.Fatalf("missing-side finding on succ-new.md wrong: %q", msg)
-	}
-	for _, quiet := range []string{filepath.Join("decisions", "pair-new.md"), filepath.Join("decisions", "archive", "pair-old.md")} {
-		if msg, ok := pairHits[quiet]; ok {
-			t.Fatalf("PYLON070 fired on %s, want silent: %q", quiet, msg)
-		}
-	}
-}
-
 // Resolution edges and live preference: ledger schemes (declared plus
 // pylon) resolve, foreign schemes and ambiguous stems do not, fragments
 // and queries strip, and a live package outranks its archived twin in
@@ -237,65 +183,5 @@ func TestLintSweepResolutionAndLivePreference(t *testing.T) {
 		if msg, ok := hits[quiet]; ok {
 			t.Fatalf("PYLON069 fired on %s, want silent: %q", quiet, msg)
 		}
-	}
-}
-
-// Moved archives keep their pairs: a superseded_by reference written
-// before the doc moved still resolves through the parent directory,
-// and an entry that resolves nowhere reads as unknown, never as a
-// missing back-link.
-func TestLintSweepArchivedPairResolution(t *testing.T) {
-	var foundHeir string
-	kb := t.TempDir()
-	write := func(rel, body string) {
-		t.Helper()
-		path := filepath.Join(kb, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dec := func(title, supersededBy, supersedes string) string {
-		fm := "---\ntitle: " + title + "\ntype: decision\nstatus: accepted\ncreated: 2026-11-29\nupdated: 2026-11-29\nowners: [Pylons]\n"
-		if supersededBy != "" {
-			fm += "superseded_by: [" + supersededBy + "]\n"
-		}
-		if supersedes != "" {
-			fm += "supersedes: [" + supersedes + "]\n"
-		}
-		return fm + "tags: []\n---\n\nBody.\n"
-	}
-	write(filepath.Join("manifests", "pylons.yaml"), "version: 1\nschemes: []\n")
-	// Pre-move spelling resolves through the parent directory.
-	write(filepath.Join("decisions", "successor.md"), dec("Successor", "", "archive/moved.md"))
-	write(filepath.Join("decisions", "archive", "moved.md"), dec("Moved", "successor.md", ""))
-	// An entry that resolves nowhere is unknown, not a missing side.
-	write(filepath.Join("decisions", "claims-gone.md"), dec("Claims gone", "", "archive/gone-ref.md"))
-	write(filepath.Join("decisions", "archive", "gone-ref.md"), dec("Gone ref", "vanished.md", ""))
-	// Parent-directory discriminator: lone-old's back-link resolves
-	// only through the parent candidate, and the successor it names
-	// never names it back, so the pair fires on the successor alone.
-	write(filepath.Join("decisions", "orphan-heir.md"), dec("Orphan heir", "", ""))
-	write(filepath.Join("decisions", "archive", "lone-old.md"), dec("Lone old", "orphan-heir.md", ""))
-	// A moved pair whose both sides resolve stays silent.
-	write(filepath.Join("decisions", "heir.md"), dec("Heir", "", "archive/heir-old.md"))
-	write(filepath.Join("decisions", "archive", "heir-old.md"), dec("Heir old", "heir.md", ""))
-
-	for _, f := range Lint(kb, LintOptions{HasCode: false}) {
-		if f.RuleID == "PYLON070" {
-			if f.File == filepath.Join("decisions", "orphan-heir.md") {
-				foundHeir = f.Message
-				continue
-			}
-			t.Fatalf("PYLON070 fired on %s, want silent: %q", f.File, f.Message)
-		}
-	}
-	if foundHeir == "" {
-		t.Fatal("PYLON070 missing on decisions/heir.md: the parent-directory candidate is not discriminated")
-	}
-	if !strings.Contains(foundHeir, "archive/lone-old.md") {
-		t.Fatalf("orphan-heir finding names the wrong counterpart: %q", foundHeir)
 	}
 }

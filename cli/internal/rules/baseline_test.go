@@ -69,7 +69,7 @@ func TestUpdateBaselineWritesForcedOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	forced := forcedFinding("plans/x.md", "sentence has 25 words")
-	advisory := report.Finding{RuleID: "PYLON034", Severity: report.SeverityAdvisory, Grade: report.GradeAdvisory, File: "domain/", Message: "no AGENTS.md"}
+	advisory := report.Finding{RuleID: "PYLON039", Severity: report.SeverityAdvisory, Grade: report.GradeAdvisory, File: "domain/", Message: "no AGENTS.md"}
 	if err := UpdateBaseline(kb, []report.Finding{forced, advisory}); err != nil {
 		t.Fatalf("UpdateBaseline: %v", err)
 	}

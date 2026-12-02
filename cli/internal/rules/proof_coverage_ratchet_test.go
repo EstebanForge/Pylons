@@ -11,26 +11,25 @@ import (
 	"testing"
 
 	"github.com/estebanforge/pylons/cli/internal/config"
-	"github.com/estebanforge/pylons/cli/internal/report"
 )
 
 func TestProofCoverageRatchet(t *testing.T) {
-	t.Run("rejects_invalid_min_proof_coverage", func(t *testing.T) {
-		for _, bad := range []string{"version: 1\nmin_proof_coverage: -0.1\n", "version: 1\nmin_proof_coverage: 1.2\n"} {
+	t.Run("rejects_unknown_min_proof_coverage", func(t *testing.T) {
+		for _, bad := range []string{"version: 1\nmin_proof_coverage: -0.1\n", "version: 1\nmin_proof_coverage: 1.2\n", "version: 1\nmin_proof_coverage: 0.9\n"} {
 			if _, err := config.ParseBytes([]byte(bad)); err == nil {
 				t.Fatalf("expected error for invalid min_proof_coverage:\n%s", bad)
 			}
 		}
 	})
 
-	t.Run("enforces_min_proof_coverage_and_writes_byte_stable_ratchet_json", func(t *testing.T) {
+	t.Run("writes_byte_stable_ratchet_json_with_proof_coverage", func(t *testing.T) {
 		root := t.TempDir()
 		repo := filepath.Join(root, "app")
 		kb := filepath.Join(root, "kb")
 		mustWriteFile(t, filepath.Join(repo, "order.go"), "package app\nfunc PayOrder() {}\nfunc ShipOrder() {}\n")
 		mustWriteFile(t, filepath.Join(repo, "order_test.go"), "package app\nfunc TestPayOrder() {}\nfunc TestShipOrder() {}\nfunc TestOrderFSM() {}\n")
 		mustWriteFile(t, filepath.Join(repo, "spec.tla"), "---- MODULE spec ----\nTypeOK == TRUE\n====\n")
-		mustWriteFile(t, filepath.Join(kb, "manifests", "pylons.yaml"), "version: 1\nmin_proof_coverage: 0.75\nprojects:\n  app:\n    path: ../app\n")
+		mustWriteFile(t, filepath.Join(kb, "manifests", "pylons.yaml"), "version: 1\nprojects:\n  app:\n    path: ../app\n")
 		mustWriteFile(t, filepath.Join(kb, "domain", "AGENTS.md"), "# Domain\n")
 		mustWriteFile(t, filepath.Join(kb, "domain", "order.md"), "---\ntitle: Order\ntype: domain-entity\nstatus: active\ncreated: 2026-01-01\nupdated: 2026-01-01\nowners: [Team]\ncomponents: [app]\nsources: []\nstates: [pending, paid]\nmachines:\n  - machine: lifecycle\n    states: [pending, paid]\n    initial: pending\n    terminal: [paid]\n    transitions:\n      - from: pending\n        to: paid\n        event: pay\n    verified_by: repo://app/spec.tla::TypeOK\ntags: [domain]\n---\n\n# Order\n")
 		mustWriteFile(t, filepath.Join(kb, "plans", "AGENTS.md"), "# Plans\n")
@@ -68,22 +67,19 @@ func TestProofCoverageRatchet(t *testing.T) {
 			t.Fatalf("unexpected proof_coverage: %+v", rb.ProofCoverage)
 		}
 
-		// Check floor fails FORCED (2/3 = 66.7% < 75%).
+		// No floor knob exists anymore: a below-full coverage reports in
+		// ratchet.json without emitting any finding.
 		findings, err := RunRatchet(kb, RatchetOptions{})
 		if err != nil {
 			t.Fatalf("RunRatchet: %v", err)
 		}
-		foundFloor := false
 		for _, f := range findings {
-			if f.RuleID == "PYLON079" && f.Grade == report.GradeForced {
-				foundFloor = true
+			if f.RuleID == "PYLON079" {
+				t.Fatalf("PYLON079 retired but fired: %+v", f)
 			}
 		}
-		if !foundFloor {
-			t.Fatalf("expected FORCED PYLON079 when coverage is below floor, got %+v", findings)
-		}
 
-		// Add resolving proof to second stable contract -> 3/3 = 100% >= 75%.
+		// Add resolving proof to second stable contract -> 3/3 proven.
 		planFull := "---\ntitle: Order Plan\ntype: plan\nstatus: in-progress\ncreated: 2026-01-01\nupdated: 2026-01-01\nowners: [Team]\nticket: [T-1]\ncomponents: [app]\ncontract:\n  stable:\n    - kind: symbol\n      id: repo://app/order.go::PayOrder\n      verified_by: repo://app/order_test.go::TestPayOrder\n    - kind: symbol\n      id: repo://app/order.go::ShipOrder\n      verified_by: repo://app/order_test.go::TestShipOrder\ntags: [plans]\n---\n\n# Order Plan\n"
 		mustWriteFile(t, planPath, planFull)
 		if _, err := RunRatchet(kb, RatchetOptions{Update: true}); err != nil {
@@ -95,7 +91,7 @@ func TestProofCoverageRatchet(t *testing.T) {
 		}
 		for _, f := range findings {
 			if f.RuleID == "PYLON079" {
-				t.Fatalf("unexpected PYLON079 after meeting floor: %+v", f)
+				t.Fatalf("unexpected PYLON079: %+v", f)
 			}
 		}
 	})

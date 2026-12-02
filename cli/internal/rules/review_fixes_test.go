@@ -66,35 +66,6 @@ func TestPostmortemExactHeadings(t *testing.T) {
 	}
 }
 
-// Zone entry advisories must come out in deterministic order.
-func TestFolderEntryAdvisoriesDeterministic(t *testing.T) {
-	kb := t.TempDir()
-	for _, zone := range []string{"zz-docs", "aa-docs", "mm-docs"} {
-		os.MkdirAll(filepath.Join(kb, zone), 0o755)
-		os.WriteFile(filepath.Join(kb, zone, "feature-d.md"), []byte("---\ntitle: D\ntype: reference\nstatus: active\ncreated: 2026-11-19\nupdated: 2026-11-19\n---\n\nBody.\n"), 0o644)
-	}
-	os.WriteFile(filepath.Join(kb, "manifests", "pylons.yaml"), []byte("version: 1\nprojects: {}\n"), 0o644)
-	var first []string
-	for i := 0; i < 30; i++ {
-		var zones []string
-		for _, f := range Lint(kb, LintOptions{}) {
-			if f.RuleID == "PYLON034" {
-				zones = append(zones, f.File)
-			}
-		}
-		if i == 0 {
-			first = zones
-			continue
-		}
-		for j := range zones {
-			if zones[j] != first[j] {
-				t.Fatalf("run %d order differs: %v vs %v", i, zones, first)
-			}
-		}
-	}
-	_ = config.Config{}
-}
-
 func TestTermNoAvoid(t *testing.T) {
 	kb := t.TempDir()
 	missing := `---
@@ -309,8 +280,8 @@ func TestPostmortemFieldTokens(t *testing.T) {
 	for _, f := range findings {
 		if f.RuleID == "PYLON041" {
 			fired++
-			if f.Severity != report.SeverityError {
-				t.Fatalf("PYLON041 must be error, got %s", f.Severity)
+			if f.Severity != report.SeverityAdvisory {
+				t.Fatalf("PYLON041 must be advisory, got %s", f.Severity)
 			}
 		}
 	}

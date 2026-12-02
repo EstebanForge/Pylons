@@ -101,14 +101,14 @@ If another tool owns your hooks, `pylon install` refuses instead of silently lea
 1. Chain the engine from your own hook template. Add one line to it: `bin/pylon gate pre-commit || exit 1` (and `bin/pylon gate pre-push || exit 1` for push). The engine entry is stable across releases.
 2. Take over with `pylon install --force`. Your previous hook files are kept beside the new ones as `.bak` copies.
 
-In either case, add `pylon lint --ci` and `pylon review gate-surface` to CI as the backstop.
+In either case, add `pylon lint` and `pylon review gate-surface` to CI as the backstop.
 
 `pre-commit` regenerates the manifests and auto-stages drift, lints changed docs, and reviews staged proposals and quirks. `pre-push` blocks on stale manifests, full-corpus lint findings, and quirk source validation.
 
 In CI, run full corpus validation with:
 
 ```bash
-./bin/pylon lint --ci --format sarif
+./bin/pylon lint --format sarif
 ```
 
 To bring an existing pylon to a new release later, see [UPDATING.md](UPDATING.md).

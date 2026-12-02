@@ -25,7 +25,7 @@ func isParityFinding(r string) bool {
 }
 
 func TestExampleLedgerLintsClean(t *testing.T) {
-	findings := Lint(filepath.Join("..", "..", "..", "examples", "ledger"), LintOptions{Parity: true, HasCode: true})
+	findings := Lint(filepath.Join("..", "..", "..", "examples", "ledger"), LintOptions{HasCode: true})
 	for _, f := range findings {
 		if f.Grade == report.GradeForced {
 			t.Errorf("example ledger carries FORCED %s: %s", f.RuleID, f.Message)
@@ -54,7 +54,7 @@ func TestExampleLedgerMutationBlocks(t *testing.T) {
 	if err := os.WriteFile(code, []byte(mutated), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	findings := Lint(dst, LintOptions{Parity: true, HasCode: true})
+	findings := Lint(dst, LintOptions{HasCode: true})
 	var sawMismatch bool
 	for _, f := range findings {
 		if f.RuleID == "PYLON054" {

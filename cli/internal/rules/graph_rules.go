@@ -4,10 +4,8 @@
 package rules
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/estebanforge/pylons/cli/internal/report"
@@ -26,7 +24,6 @@ func scanGraphRules(kbRoot string, docs []corpusDoc) []report.Finding {
 	findings = append(findings, checkUnlinkedDomainTerms(docs)...)
 	findings = append(findings, checkPackageDependencies(docs)...)
 	findings = append(findings, checkSupersessionLinks(kbRoot, docs)...)
-	findings = append(findings, checkFolderEntryREADMEs(kbRoot, docs)...)
 	return findings
 }
 
@@ -73,8 +70,8 @@ func checkOrphanDocs(kbRoot string, docs []corpusDoc) []report.Finding {
 		if !linked[d.rel] {
 			out = append(out, report.Finding{
 				RuleID:   "PYLON004",
-				Severity: report.SeverityError,
-				Grade:    report.GradeForced,
+				Severity: report.SeverityAdvisory,
+				Grade:    report.GradeAdvisory,
 				File:     d.rel,
 				Line:     1,
 				Message:  "orphan document: no incoming markdown or frontmatter link",
@@ -114,8 +111,8 @@ func checkUnlinkedDomainTerms(docs []corpusDoc) []report.Finding {
 			if strings.Contains(body, term.title) && !strings.Contains(body, "["+term.title+"]") && !strings.Contains(body, filepath.Base(term.rel)) {
 				out = append(out, report.Finding{
 					RuleID:   "PYLON005",
-					Severity: report.SeverityError,
-					Grade:    report.GradeForced,
+					Severity: report.SeverityAdvisory,
+					Grade:    report.GradeAdvisory,
 					File:     d.rel,
 					Line:     1,
 					Message:  "unlinked domain term " + term.title + " (link to " + term.rel + ")",
@@ -182,29 +179,6 @@ func checkSupersessionLinks(kbRoot string, docs []corpusDoc) []report.Finding {
 				continue
 			}
 			out = append(out, errFinding("PYLON019", d.rel, 1, "supersedes target not found: "+sup))
-		}
-	}
-	return out
-}
-
-func checkFolderEntryREADMEs(kbRoot string, docs []corpusDoc) []report.Finding {
-	zones := make(map[string]bool)
-	for _, d := range docs {
-		zone, _, ok := strings.Cut(d.rel, "/")
-		if ok && !strings.Contains(d.rel, "/archive/") {
-			zones[zone] = true
-		}
-	}
-	var out []report.Finding
-	for _, zone := range slices.Sorted(maps.Keys(zones)) {
-		if _, err := os.Stat(filepath.Join(kbRoot, zone, "AGENTS.md")); err != nil {
-			out = append(out, report.Finding{
-				RuleID:   "PYLON034",
-				Severity: report.SeverityAdvisory,
-				Grade:    report.GradeAdvisory,
-				File:     zone + "/",
-				Message:  "zone folder has documents but no AGENTS.md entry point",
-			})
 		}
 	}
 	return out

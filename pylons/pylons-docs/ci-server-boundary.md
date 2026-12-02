@@ -20,7 +20,7 @@ Local git hooks do not travel with a push. A server-side check on pull requests 
 - Never build `pylon` from the branch under review. Download a pinned release binary and verify its SHA-256 checksum.
 - Clone the full git history (`fetch-depth: 0`) so range checks (`review gate-surface`, `review history`, `review merge-danger`) can inspect `origin/main...HEAD`.
 - Keep agent identities out of the ruleset bypass list.
-- `lint --ci` fails on every finding, including `ADVISORY`. Choose once between `lint --ci` (strict zero-debt) and `lint` plus `review ratchet` (baseline-gated) for your pull request gate.
+- `lint` fails on `FORCED` findings only; advisories exit 0. Pair it with `review ratchet` for the advisory budget: new advisories block, accepted debt stays frozen in `ratchet.json`, and `gate pre-push` runs the same check once a budget is committed.
 
 ## 1. Example GitHub Actions workflow
 
@@ -62,12 +62,12 @@ jobs:
           /tmp/pylon manifest vocabulary --check --pylons "${LEDGER_DIR}"
 
       - name: Lint ledger
-        run: /tmp/pylon lint --ci --pylons "${LEDGER_DIR}"
+        run: /tmp/pylon lint --pylons "${LEDGER_DIR}"
 
       - name: Review gate surface and history
         run: |
-          /tmp/pylon review gate-surface --base "origin/${{ github.base_ref }}" --ci --pylons "${LEDGER_DIR}"
-          /tmp/pylon review history --base "origin/${{ github.base_ref }}" --ci --pylons "${LEDGER_DIR}"
+          /tmp/pylon review gate-surface --base "origin/${{ github.base_ref }}" --pylons "${LEDGER_DIR}"
+          /tmp/pylon review history --base "origin/${{ github.base_ref }}" --pylons "${LEDGER_DIR}"
 
       - name: Review merge danger and ratchet
         env:

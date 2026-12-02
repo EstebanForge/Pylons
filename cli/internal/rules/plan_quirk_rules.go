@@ -59,7 +59,7 @@ func scanPlanAndQuirkRules(kbRoot string, docs []corpusDoc, cfg config.Config, o
 		}
 
 		if strings.HasPrefix(d.rel, "quirks/") {
-			out = append(out, checkQuirkRules(d)...)
+			out = append(out, checkQuirkRules(d, opts.HeadTS)...)
 			out = append(out, checkQuirkGuardPointer(kbRoot, d, cfg, opts)...)
 		}
 		if d.meta.Type == "convention" || strings.HasPrefix(d.rel, "conventions/") {
@@ -299,7 +299,7 @@ func checkPackageExtended(kbRoot, rel string, pkg resolve.PackageFrontMatter, cf
 	return out
 }
 
-func checkQuirkRules(d corpusDoc) []report.Finding {
+func checkQuirkRules(d corpusDoc, headTS int64) []report.Finding {
 	// Zone entry guides live in quirks/ as references, not as quirks;
 	// the 30-day guard clock would only age them into noise.
 	switch filepath.Base(d.rel) {
@@ -312,7 +312,7 @@ func checkQuirkRules(d corpusDoc) []report.Finding {
 		out = append(out, errFinding("PYLON028", d.rel, 1, "invalid quirk guard: "+guard+" (use lint-rule|convention|test|accepted-risk)"))
 	} else if guard == "" && (d.meta.Status == "" || d.meta.Status == "active") {
 		if created, err := time.Parse("2006-01-02", strings.TrimSpace(d.meta.Created)); err == nil {
-			if time.Since(created) > 30*24*time.Hour {
+			if headTS != 0 && headTS-created.Unix() > 30*24*3600 {
 				out = append(out, report.Finding{
 					RuleID:   "PYLON028",
 					Severity: report.SeverityAdvisory,
@@ -444,7 +444,7 @@ func checkQuirkGuardPointer(kbRoot string, d corpusDoc, cfg config.Config, opts 
 		return nil
 	}
 	created, err := time.Parse("2006-01-02", strings.TrimSpace(d.meta.Created))
-	if err != nil || time.Since(created) <= 30*24*time.Hour {
+	if err != nil || opts.HeadTS == 0 || opts.HeadTS-created.Unix() <= 30*24*3600 {
 		return nil
 	}
 	guard := strings.TrimSpace(d.meta.Guard)

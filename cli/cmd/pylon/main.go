@@ -34,8 +34,8 @@ const usage = `pylon validates and queries a Pylons pylon: the plain-text map of
 
 Usage:
   pylon --version
-  pylon lint             [--changed] [--doc-only] [--fix] [--parity] [--strict-proofs] [--update-baseline] [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
-  pylon contract <plan>  [--strict-proofs] [--allow-external-extensions] [--format=human|json|sarif] [--json] [--ci] [--pylons <path>]
+  pylon lint             [--changed] [--doc-only] [--fix] [--update-baseline] [--allow-external-extensions] [--format=human|json|sarif] [--json] [--pylons <path>]
+  pylon contract <plan>  [--allow-external-extensions] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon machine export <entity> --format tla [--out <path>] [--pylons <path>]
   pylon check <paths...> [--plan <plan>] [--stop-block] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon brief            [--budget <lines>] [--format=human|json] [--json] [--pylons <path>]
@@ -53,14 +53,12 @@ Usage:
   pylon review ratchet   [--update] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review rework    [--window <period>] [--package <pkg>] [--json] [--pylons <path>]
   pylon review trends    [--window <period>] [--package <pkg>] [--format=human|json] [--json] [--pylons <path>]
-  pylon review merge-danger --body <file|-> [--base <ref>] [--require-rollback-note] [--format=human|json|sarif] [--json] [--pylons <path>]
+  pylon review merge-danger --body <file|-> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review release-surface --pinned-releases <dir> [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review gate-surface [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review history [--base <ref>] [--format=human|json|sarif] [--json] [--pylons <path>]
   pylon review annotations --from <file|-> [--path-prefix <p>] [--format=human|json] [--json] [--pylons <path>]
-  pylon review retro --findings <file|-> [--window <period>] [--min <n>] [--shape <s>] [--pylons <path>]
-  pylon review utility [--prune] [--promote] [--pylons <path>]
-  pylon harvest pr --diff <patch|-> [--metadata <json>] [--record <file>] [--pylons <path>]
+  pylon harvest pr --diff <patch|-> [--metadata <json>] [--pylons <path>]
   pylon gate <pre-commit|pre-push>
   pylon sync             [--detached] [--pylons <path>]
   pylon review-brief <plan> [--stdout] [--base <ref>] [--validate <file> | --validate-resolutions <file>] [--format=human|json] [--pylons <path>]
@@ -74,7 +72,6 @@ Usage:
   pylon self-update --rollback [--dry-run] [--pylons <path>]
   pylon doctor           [--fix] [--format=human|json] [--pylons <path>]
   pylon explain <rule_id>
-  pylon aroma search|recommend --corpus <dir> (--lines <path>:a-b | --snippet <file|-> | --diff <file|->) [--json]
   pylon install         [--force] [--pylons <path>]
   pylon init [dir]
   pylon new <type> <name> [--title <t>] [--number] [--pylons <path>]
@@ -138,17 +135,12 @@ func run(args []string) int {
 		return 2
 	}
 
-	// aroma owns its own flag surface; route it before the shared parser.
-	if args[0] == "aroma" {
-		return cmdAroma(args[1:])
-	}
-
 	format := report.FormatHuman
-	docOnly, changed, fix, ci, syncDetached := false, false, false, false, false
+	docOnly, changed, fix, syncDetached := false, false, false, false
 	checkManifest, stopBlock, preamble, checkSources := false, false, false, false
 	rbStdout, mapAll := false, false
 	allowExternal := os.Getenv("PYLON_ALLOW_EXTERNAL_EXTENSIONS") == "1"
-	forceHooks, ratchetUpdate, lintParity := false, false, false
+	forceHooks, ratchetUpdate := false, false
 	releaseVersion := ""
 	var binaryPins []string
 	dryRunUpdate := false
@@ -157,12 +149,9 @@ func run(args []string) int {
 	pinnedReleases, sessionSince := "", ""
 	sessionManifest, diffSinceSet := false, false
 	graphPkg, annFrom, annPrefix := "", "", ""
-	harvestDiffPath, harvestMetaPath, harvestRecordPath := "", "", ""
+	harvestDiffPath, harvestMetaPath := "", ""
 	newTitle := ""
 	newNumbered := false
-	retroFindingsPath, retroShape := "", ""
-	retroMin := 0
-	utilityPrune, utilityPromote := false, false
 	graphDepth := 0
 	graphSet, depthSet := false, false
 	mapType, mapTag, mapStatus, mapFolder, mapQuery := "", "", "", "", ""
@@ -173,8 +162,6 @@ func run(args []string) int {
 	importWrite := false
 	importName := ""
 	importProfile := ""
-	strictProofs := false
-	requireRollbackNote := false
 	rollbackUpdate := false
 	outPath := ""
 	var rest []string
@@ -204,8 +191,6 @@ func run(args []string) int {
 			changed = true
 		case arg == "--fix":
 			fix = true
-		case arg == "--ci":
-			ci = true
 		case arg == "--check":
 			checkManifest = true
 		case arg == "--stop-block":
@@ -214,10 +199,6 @@ func run(args []string) int {
 			preamble = true
 		case arg == "--check-sources":
 			checkSources = true
-		case arg == "--prune":
-			utilityPrune = true
-		case arg == "--promote":
-			utilityPromote = true
 		case arg == "--number":
 			newNumbered = true
 		case arg == "--stdout":
@@ -232,12 +213,6 @@ func run(args []string) int {
 			ratchetUpdate = true
 		case arg == "--manifest":
 			sessionManifest = true
-		case arg == "--parity":
-			lintParity = true
-		case arg == "--strict-proofs":
-			strictProofs = true
-		case arg == "--require-rollback-note":
-			requireRollbackNote = true
 		case arg == "--update-baseline":
 			updateBaseline = true
 		case arg == "--dry-run":
@@ -250,7 +225,7 @@ func run(args []string) int {
 			syncDetached = true
 		case strings.HasPrefix(arg, "--format="):
 			format = report.Format(strings.TrimPrefix(arg, "--format="))
-		case arg == "--format" || arg == "--out" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--record" || arg == "--findings" || arg == "--min" || arg == "--shape" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command":
+		case arg == "--format" || arg == "--out" || arg == "--pylons" || arg == "--package" || arg == "--validate" || arg == "--validate-resolutions" || arg == "--template" || arg == "--type" || arg == "--tag" || arg == "--status" || arg == "--folder" || arg == "--query" || arg == "--limit" || arg == "--window" || arg == "--slice" || arg == "--plan" || arg == "--body" || arg == "--base" || arg == "--fetch-child" || arg == "--pinned-releases" || arg == "--diff-since" || arg == "--graph" || arg == "--from" || arg == "--depth" || arg == "--path-prefix" || arg == "--release-version" || arg == "--binary" || arg == "--diff" || arg == "--metadata" || arg == "--title" || arg == "--budget" || arg == "--name" || arg == "--profile" || arg == "--last" || arg == "--command":
 			if i+1 >= len(args) {
 				fmt.Fprintf(os.Stderr, "pylon: flag %s requires a value\n", arg)
 				return 2
@@ -300,17 +275,6 @@ func run(args []string) int {
 				harvestDiffPath = val
 			case "--metadata":
 				harvestMetaPath = val
-			case "--record":
-				harvestRecordPath = val
-			case "--findings":
-				retroFindingsPath = val
-			case "--min":
-				n, err := strconv.Atoi(val)
-				if err != nil || n < 1 {
-					fmt.Fprintln(os.Stderr, "pylon: --min must be a positive integer")
-					return 2
-				}
-				retroMin = n
 			case "--title":
 				newTitle = val
 			case "--budget":
@@ -333,8 +297,6 @@ func run(args []string) int {
 				receiptLast = n
 			case "--command":
 				receiptCommand = val
-			case "--shape":
-				retroShape = val
 			case "--release-version":
 				releaseVersion = val
 			case "--binary":
@@ -389,10 +351,6 @@ func run(args []string) int {
 			return 2
 		}
 	}
-	if cmd == "review" && len(rest) > 0 && (rest[0] == "utility" || rest[0] == "retro") && format == report.FormatSARIF {
-		fmt.Fprintf(os.Stderr, "pylon: format sarif is not supported for review %s\n", rest[0])
-		return 2
-	}
 
 	if cmd == "explain" {
 		if len(rest) != 1 {
@@ -442,17 +400,12 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "pylon: lint takes no positional arguments (got %v)\n", rest)
 			return 2
 		}
-		if lintParity && docOnly {
-			fmt.Fprintln(os.Stderr, "warning: --parity is ignored with --doc-only; parity checks need the project source")
-		}
 		if updateBaseline {
 			findings := rules.Lint(kbRoot, rules.LintOptions{
 				HasCode:       !docOnly,
 				Fix:           fix,
 				ChangedOnly:   changed,
 				AllowExternal: allowExternal,
-				Parity:        lintParity,
-				StrictProofs:  strictProofs,
 			})
 			if err := rules.UpdateBaseline(kbRoot, findings); err != nil {
 				fmt.Fprintf(os.Stderr, "pylon: write baseline: %v\n", err)
@@ -466,8 +419,6 @@ func run(args []string) int {
 			Fix:           fix,
 			ChangedOnly:   changed,
 			AllowExternal: allowExternal,
-			Parity:        lintParity,
-			StrictProofs:  strictProofs,
 		})
 		if accepted > 0 {
 			fmt.Fprintf(os.Stderr, "lint: %d finding(s) accepted by manifests/baseline.json\n", accepted)
@@ -475,19 +426,19 @@ func run(args []string) int {
 		if stale > 0 {
 			fmt.Fprintf(os.Stderr, "pylon: %d baseline entr(ies) no longer match; shrink with pylon lint --update-baseline\n", stale)
 		}
-		return renderFindings(findings, format, ci)
+		return renderFindings(findings, format)
 
 	case "contract":
 		if len(rest) != 1 {
 			fmt.Fprintln(os.Stderr, "pylon: contract requires <plan>")
 			return 2
 		}
-		findings, err := rules.CheckPlanContractWithOptions(kbRoot, rest[0], allowExternal, strictProofs)
+		findings, err := rules.CheckPlanContractWithOptions(kbRoot, rest[0], allowExternal)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "pylon: contract: %v\n", err)
 			return 2
 		}
-		return renderFindings(findings, format, ci)
+		return renderFindings(findings, format)
 
 	case "machine":
 		if len(rest) != 2 || rest[0] != "export" {
@@ -607,16 +558,12 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "pylon: context --plan: %v\n", err)
 			return 2
 		}
-		// Guardrails are a session-delivery surface: they surface in the
-		// human render and count as injections there. CI runs context as
-		// a SARIF report sink and JSON captures findings only, so neither
-		// computes or records guardrails.
+		// Guardrails are a session-delivery surface: they render in the
+		// human output only. CI runs context as a SARIF report sink and
+		// JSON captures findings only, so neither computes guardrails.
 		var guardrails []string
 		if format == report.FormatHuman {
 			guardrails = rules.QuirkGuardrails(kbRoot, rest)
-			if injected := append(injectedFiles(findings), guardrails...); len(injected) > 0 {
-				rules.RecordInjections(kbRoot, injected)
-			}
 		}
 		rules.Remediate(findings)
 		recordReceipt(kbRoot, receipt.Entry{Command: "context", Targets: rest, Quirks: guardrails})
@@ -632,8 +579,8 @@ func run(args []string) int {
 		return 0
 
 	case "staleness":
-		findings := rules.CheckStaleness(kbRoot, pkgArg, fix)
-		return renderFindings(findings, format, ci)
+		findings := rules.CheckStaleness(kbRoot, pkgArg, fix, rules.HeadCommitTS(kbRoot))
+		return renderFindings(findings, format)
 
 	case "status":
 		if len(rest) != 2 {
@@ -666,21 +613,17 @@ func run(args []string) int {
 				fmt.Fprintln(os.Stderr, "pylon: review plan requires <path>")
 				return 2
 			}
-			return renderFindings(rules.ReviewPlan(kbRoot, rest[1]), format, ci)
+			return renderFindings(rules.ReviewPlan(kbRoot, rest[1]), format)
 		case "postmortem":
 			target := ""
 			if len(rest) > 1 {
 				target = rest[1]
 			}
-			return renderFindings(rules.ReviewPostmortem(kbRoot, target, checkSources), format, ci)
+			return renderFindings(rules.ReviewPostmortem(kbRoot, target, checkSources), format)
 		case "staleness":
-			findings := rules.CheckStaleness(kbRoot, pkgArg, fix)
+			findings := rules.CheckStaleness(kbRoot, pkgArg, fix, rules.HeadCommitTS(kbRoot))
 			findings = append(findings, rules.ReviewReferenceStaleness(kbRoot, mapAll)...)
-			return renderFindings(findings, format, ci)
-		case "retro":
-			return cmdRetro(retroFindingsPath, reworkWindow, retroMin, retroShape)
-		case "utility":
-			return cmdUtility(kbRoot, utilityPrune, utilityPromote)
+			return renderFindings(findings, format)
 		case "annotations":
 			return cmdAnnotations(annFrom, annPrefix, format)
 		case "ratchet":
@@ -689,13 +632,13 @@ func run(args []string) int {
 				fmt.Fprintf(os.Stderr, "pylon: ratchet: %v\n", err)
 				return 2
 			}
-			return renderFindings(findings, format, ci)
+			return renderFindings(findings, format)
 		case "rework":
 			return cmdReworkRate(kbRoot, pkgArg, reworkWindow, format)
 		case "trends":
 			return cmdReviewTrends(kbRoot, pkgArg, reworkWindow, format)
 		case "merge-danger":
-			return cmdMergeDanger(kbRoot, mergeBody, diffBase, requireRollbackNote, format, ci)
+			return cmdMergeDanger(kbRoot, mergeBody, diffBase, format)
 		case "release-surface":
 			if pinnedReleases == "" {
 				fmt.Fprintln(os.Stderr, "pylon: review release-surface requires --pinned-releases <dir>")
@@ -717,14 +660,14 @@ func run(args []string) int {
 		case "gate-surface":
 			findings := rules.GateSurface(kbRoot, diffBase)
 			rules.Remediate(findings)
-			return renderFindings(findings, format, ci)
+			return renderFindings(findings, format)
 		case "history":
 			res := rules.Evaluate(kbRoot, rules.CheckRequest{
 				Scope:          rules.ScopeCommitRange,
 				BaseRef:        diffBase,
 				IncludeHistory: true,
 			})
-			return renderFindings(res.Findings, format, ci)
+			return renderFindings(res.Findings, format)
 		default:
 			fmt.Fprintf(os.Stderr, "pylon: unknown review subcommand %s\n", rest[0])
 			return 2
@@ -944,7 +887,7 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, "pylon: harvest requires 'pr'")
 			return 2
 		}
-		return cmdHarvest(kbRoot, harvestDiffPath, harvestMetaPath, harvestRecordPath)
+		return cmdHarvest(kbRoot, harvestDiffPath, harvestMetaPath)
 
 	case "new":
 		if len(rest) < 2 || len(rest) > 2 {
@@ -1032,7 +975,6 @@ func cmdSliceContext(kbRoot, planArg string, allowExternal bool, format report.F
 		fmt.Fprintf(os.Stderr, "pylon: context: %v\n", err)
 		return 2
 	}
-	rules.RecordInjections(kbRoot, append([]string{planArg}, rep.Quirks...))
 	if format == report.FormatJSON {
 		if err := json.NewEncoder(os.Stdout).Encode(rep); err != nil {
 			fmt.Fprintf(os.Stderr, "pylon: context: encode report: %v\n", err)
@@ -1063,17 +1005,22 @@ func cmdSliceContext(kbRoot, planArg string, allowExternal bool, format report.F
 	return 0
 }
 
-func cmdMergeDanger(kbRoot, bodyPath, base string, requireRollbackNote bool, format report.Format, ci bool) int {
+func cmdMergeDanger(kbRoot, bodyPath, base string, format report.Format) int {
 	if bodyPath == "" {
 		fmt.Fprintln(os.Stderr, "pylon: merge-danger requires --body <file|->")
 		return 2
 	}
-	findings, err := rules.MergeDanger(kbRoot, rules.MergeDangerOptions{Body: bodyPath, Base: base, RequireRollbackNote: requireRollbackNote})
+	cfg, err := config.Load(kbRoot)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: merge-danger: %v\n", err)
 		return 2
 	}
-	return renderFindings(findings, format, ci)
+	findings, err := rules.MergeDanger(kbRoot, rules.MergeDangerOptions{Body: bodyPath, Base: base, RequireRollbackNote: cfg.RequireRollbackNote})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pylon: merge-danger: %v\n", err)
+		return 2
+	}
+	return renderFindings(findings, format)
 }
 
 func cmdReworkRate(kbRoot, pkgFilter, window string, format report.Format) int {
@@ -1133,18 +1080,20 @@ func cmdReviewTrends(kbRoot, pkgFilter, window string, format report.Format) int
 	for _, r := range rep.Rework {
 		fmt.Printf("rework %s: fix=%d/%d refactor=%d/%d\n", r.Project, r.ReworkFix, r.Fix, r.ReworkRefactor, r.Refactor)
 	}
-	fmt.Printf("trends: %d commits, utility scored=%d citations=%d injections=%d (window %s)\n",
-		len(rep.Commits), rep.Utility.ScoredDocs, rep.Utility.TotalCitations, rep.Utility.TotalInjections, rep.Window)
+	fmt.Printf("trends: %d commits (window %s)\n", len(rep.Commits), rep.Window)
 	return 0
 }
 
-func renderFindings(findings []report.Finding, format report.Format, ci bool) int {
+func renderFindings(findings []report.Finding, format report.Format) int {
 	rules.Remediate(findings)
 	if err := report.Render(os.Stdout, format, findings); err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: render failed: %v\n", err)
 		return 2
 	}
-	if report.HasBlocking(findings) || (ci && len(findings) > 0) {
+	// The two-grade spine: only FORCED findings fail the run. The
+	// baseline covers every finding that can block, so CI failure with
+	// zero editable diffs cannot happen.
+	if report.HasBlocking(findings) {
 		return 1
 	}
 	return 0
@@ -1255,7 +1204,7 @@ func cmdInit(dir string) int {
 		}
 	}
 	seedFiles := map[string]string{
-		"AGENTS.md": "# Guidelines\n\nA pylon: the plain-text map of this platform. See `manifests/vocabulary.json`; the full manual lives in the Pylons source repository under docs/.\n\nWhen a quirk or convention guardrail from `pylon context` shapes your work, close the record with one citation comment: `<!-- pylon:referenced-doc: quirks/<file>.md -->`.\n",
+		"AGENTS.md": "# Guidelines\n\nA pylon: the plain-text map of this platform. See `manifests/vocabulary.json`; the full manual lives in the Pylons source repository under docs/.\n",
 	}
 	for _, dir := range scaffoldDirs {
 		zone, _, _ := strings.Cut(dir, "/")

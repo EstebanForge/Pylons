@@ -56,14 +56,14 @@ updated: 2020-01-01
 
 Old.
 `)
-	findings := CheckStaleness(kb, "", false)
+	findings := CheckStaleness(kb, "", false, 1767225600+200*86400)
 	if len(findings) != 1 || findings[0].RuleID != "PYLON015" {
 		t.Fatalf("expected 1 PYLON015 finding, got %+v", findings)
 	}
 
 	// --fix bumps updated: to today, so a second pass is clean.
-	_ = CheckStaleness(kb, "", true)
-	after := CheckStaleness(kb, "", false)
+	_ = CheckStaleness(kb, "", true, 1767225600+200*86400)
+	after := CheckStaleness(kb, "", false, 1767225600+200*86400)
 	if len(after) != 0 {
 		t.Fatalf("expected 0 stale findings after --fix, got %+v", after)
 	}

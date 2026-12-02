@@ -126,13 +126,13 @@ Every incident has 2 costs: the outage and the relearning. The features in this 
 - **How it works**: The investigation document lives beside the work, before and during the fix (`YYYY-MM-DD-<slug>.md`, `PYLON030`). Audit records (`type: audit`) share the zone with their own rules: findings-table row statuses (`PYLON018`) and reaudit dates (`PYLON026`). Investigations stay contract-free. Terminal records of both shapes move to `investigations/archive/`. Findings with recurring traps promote into `quirks/` with a verified guard.
 - **Guard**: `pylon lint` enforces the lifecycle statuses and folder placement.
 
-#### Capture and promotion (`pylon harvest pr`, `pylon review retro`)
+#### Capture and promotion (`pylon harvest pr`)
 
-- **What**: A merge-time capture pass and a retro pass that turn repeated review findings into ledger candidates.
+- **What**: A merge-time capture pass that turns merged review findings into ledger candidates.
 - **The pain**: The lesson lives in the merged PR and dies in the review thread, so the same comment returns on the next PR.
-- **How it works**: `harvest pr` reads a merged diff: exported symbols become `exposes:` proposals for the claiming package, `Footgun:` markers become quirk stubs, and `--record` appends each marker as a JSONL finding. `review retro` counts finding signatures in a window and opens exactly one promotion candidate per repeated signature: a convention stub, a `wrong_if` falsifier entry, or a lint-rule proposal.
+- **How it works**: `harvest pr` reads a merged diff: exported symbols become `exposes:` proposals for the claiming package, and `Footgun:` markers become quirk stubs.
 - **For agents**: The loop needs no session memory: the record accumulates in files, and a human accepts or drops each candidate.
-- **Guard**: Report-only commands. Malformed records fail closed.
+- **Guard**: Report-only. Malformed metadata refuses the run.
 
 #### Bulk adoption (`pylon import`)
 
@@ -141,12 +141,6 @@ Every incident has 2 costs: the outage and the relearning. The features in this 
 - **How it works**: Dry-run is the default: it names every target and writes nothing. `--write` applies; `--type` picks the zone and its template; `--name` overrides the slug. A file that already carries valid frontmatter skips, an unparseable frontmatter block refuses loudly, plan imports demand their type prefix, and an occupied target refuses. `--profile okf` adopts Open Knowledge Format records instead: a fixed type table maps them (unknown values to `reference` with the original recorded), `draft` becomes `proposed` where the target zone allows that status, any other status falls to the type default and is recorded, and whatever the target schema cannot carry rides in one fenced block at the top of the body, verbatim. Every source must carry a frontmatter block under the profile.
 - **Guard**: Imported docs face the full rule set from the first lint. Adoption lands as ordinary ledger documents, not a side door. The OKF profile adopts the records, never the format's permissiveness: `generated` and `verified` are recorded, never trusted, and a written import lints clean.
 
-#### Knowledge utility (`pylon review utility`)
-
-- **What**: A deterministic utility score per document, from citations the corpus declares and injections the engine records.
-- **The pain**: The quirks ledger only grows. Obsolete traps inject into every session forever, and proven patterns never rise from quirks into formal conventions.
-- **How it works**: An agent session that closes with a citation comment (`<!-- pylon:referenced-doc: quirks/<file>.md -->`) names the document that shaped its work. The engine records one injection every time `pylon context` delivers a document: finding source docs, plain-context quirk guardrails, or slice-linked quirks. The score is citations over injections, every event decayed on a 30-day half-life.
-- **Guard**: `--prune` moves quirks delivered on at least two distinct days whose uncited weighted mass clears 3.0 to `quirks/archive/`; `--promote` opens one convention proposal per document cited 3 or more times from more than one place. Both need evidence: absence of telemetry never prunes, one heavy day is not repeated use, deleted documents never score, and the engine never rewrites an existing archive entry or stub.
 
 #### Decision records (`decisions/`)
 
@@ -154,7 +148,7 @@ Every incident has 2 costs: the outage and the relearning. The features in this 
 - **The pain**: Architectural churn. Teams and agents re-propose patterns that were already evaluated and rejected, and senior people re-litigate settled questions.
 - **How it works**: The decision history is an append-only ledger. Proposals start in `decisions/proposals/`; accepted records are numbered `DNNNN-<slug>.md` (`PYLON010`). Superseded records move to `decisions/archive/`, dated and readable, so the "why" behind the platform stays answerable.
 - **For agents**: The ledger stops agents from re-arguing settled choices with fresh confidence on every run.
-- **Guard**: Lint enforces the numbering, statuses, and archive placement. A record that declares `superseded_by` while still outside `archive/` fires `PYLON066`: search and map serve non-archived docs, so the dead conclusion would keep answering queries. The invalidation sweep walks explicit edges one hop: a live record whose `links:` or `depends_on:` still resolves to a dead record fires `PYLON069` (prose mentions are not edges, and a two-hop path stays silent). The supersession pair must name both directions: `supersedes:` without the matching `superseded_by:` back, or the reverse, fires `PYLON070` on the doc missing its side. A reference that resolves nowhere is unknown.
+- **Guard**: Lint enforces the numbering, statuses, and archive placement. A record that another live document supersedes while still outside `archive/` fires `PYLON066`: search and map serve non-archived docs, so the dead conclusion would keep answering queries. The superseded set is computed from the `supersedes:` graph; it is never stored in frontmatter. The invalidation sweep walks explicit edges one hop: a live record whose `links:` or `depends_on:` still resolves to a dead record fires `PYLON069` (prose mentions are not edges, and a two-hop path stays silent). A reference that resolves nowhere is unknown.
 
 #### Tickets (`tickets/`)
 
@@ -222,7 +216,7 @@ An agent with the wrong context ships the wrong thing fast. These features feed 
 
 - **What**: One required line in every pull request body, classifying the blast radius before review starts: `Merge danger: <one-way|two-way> | blast radius: <scope in one phrase>`.
 - **The pain**: The merge decision is where production breakage gets decided, and nothing forced the classification. Reviewers skimmed past irreversible changes.
-- **How it works**: The closed door vocabulary has two doors: `one-way` (migrations, backfills, irreversible writes, production contract changes) and `two-way` (easy revert). The gate validates the line and derives the minimum door from each project's own diff, so the pylon can live outside the code it judges: a `schema` contract change forces `one-way`, and a derived `one-way` may never be downgraded. A `one-way` door pairs with a breaking commit subject or a `#major` token in the diff, or a `Data migration:` note at a line start in the body. When `--require-rollback-note` or `require_rollback_note: true` in `manifests/pylons.yaml` is set, a `one-way` door also requires a non-empty `Rollback:` or `Recovery:` line in the body. A diff the gate cannot read (shallow clone, missing base) surfaces an advisory instead of passing silently. CI runs `pylon review merge-danger --body <file|-> [--base <ref>] [--require-rollback-note]` before merge.
+- **How it works**: The closed door vocabulary has two doors: `one-way` (migrations, backfills, irreversible writes, production contract changes) and `two-way` (easy revert). The gate validates the line and derives the minimum door from each project's own diff, so the pylon can live outside the code it judges: a `schema` contract change forces `one-way`, and a derived `one-way` may never be downgraded. A `one-way` door pairs with a breaking commit subject or a `#major` token in the diff, or a `Data migration:` note at a line start in the body. When `require_rollback_note: true` in `manifests/pylons.yaml` is set, a `one-way` door also requires a non-empty `Rollback:` or `Recovery:` line in the body. A diff the gate cannot read (shallow clone, missing base) surfaces an advisory instead of passing silently. CI runs `pylon review merge-danger --body <file|-> [--base <ref>]` before merge.
 - **Guard**: Convention `conv.merge-danger-line` (`PYLON047`); blocking findings exit 1.
 
 #### Session protocols (`pylon protocol`, `pylon reflect`)
@@ -280,14 +274,14 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 
 - **What**: A committed advisory budget per package and per zone, stored in `manifests/ratchet.json`.
 - **The pain**: Advisories never block, so their count grows forever. Review debt is invisible until it is normal.
-- **How it works**: `pylon review ratchet` compares today's advisory counts against the baseline and records proof-coverage ratios across `contract.stable`, `machines:`, and formal proofs (`tla`/`lean`). A rise is `FORCED` (`PYLON042`) and names the files behind it; an optional `min_proof_coverage` floor in `manifests/pylons.yaml` fails `FORCED` (`PYLON079`) when proof coverage drops below it. `--update` re-baselines after review; a human commits the new budget.
+- **How it works**: `pylon review ratchet` compares today's advisory counts against the baseline and records proof-coverage ratios across `contract.stable`, `machines:`, and formal proofs (`tla`/`lean`). A rise is `FORCED` (`PYLON042`) and names the files behind it. `--update` re-baselines after review; a human commits the new budget. Proof coverage across `contract.stable`, `machines:`, and formal proofs (`tla`/`lean`) is recorded in `ratchet.json` for humans to read; the engine reports it, it does not enforce a floor. `gate pre-push` runs the same ratchet once a budget is committed.
 - **Guard**: Clock-driven advisories (stale packages, audit dates, plan branches) sit outside the budget, so the gate never fails with zero edits.
 
 #### Rework rate (`pylon review rework`)
 
 - **What**: A per-project count of `fix:` and `refactor:` commits that touch paths a `feat:` commit changed.
 - **The pain**: A hotspot repaired 5 times reads as 5 fixes in the log. Each one looks like progress; the map never moves.
-- **How it works**: `pylon review rework` builds hot paths from feat commits in the window, orders commits newest first, and counts later fix and refactor commits that touch them. Hub files (lockfiles, changelogs) never count as hot. Report-only; exit 0. `pylon review trends` extends this across ledger commits in the window with per-rule counts, ratchet deltas, and utility citation/injection totals (see [USAGE.md](USAGE.md)).
+- **How it works**: `pylon review rework` builds hot paths from feat commits in the window, orders commits newest first, and counts later fix and refactor commits that touch them. Hub files (lockfiles, changelogs) never count as hot. Report-only; exit 0. `pylon review trends` extends this across ledger commits in the window with per-rule counts and ratchet deltas (see [USAGE.md](USAGE.md)).
 - **Guard**: None. The number informs retro and planning; nothing gates on it.
 
 #### Corpus health (`pylon lint`)
@@ -315,11 +309,11 @@ Documentation you cannot verify is a rumor with formatting. This group makes eve
 - **How it works**: `manifest` compiles validated JSON artifacts (`packages.json`, `rules.json`, `vocabulary.json`) from the source documents and the compiled tables. The vocabulary mirror states the closed frontmatter vocabulary — status sets, contract kinds with id forms, the per-type key registry, protected owners, and the closed value sets — and the pre-push gate fails when it drifts from the binary, so the text can never quietly lie about what the engine enforces. `manifest --check` proves the committed JSON matches the compiled catalogs, so CI catches drift.
 - **Guard**: The pre-push gate runs the check on every push.
 
-#### Machine parity (`lint --parity`)
+#### Machine parity (declared machines vs code)
 
 - **The pain**: A machine documented in the ledger drifts from the enum and match arms in code, or declares a broken state graph, and no test names the drift.
 - **How it works**: The parity pass compares declarations against marked code: domain `states:` against the enum at `states_symbol`, `machines:` transition triples against the marked code map, and route `exposes:` against source mentions. An unbound language, a transport failure, or a missing half stays advisory and never reads as parity.
-- **Guard**: Declaration and graph errors block without `--parity` (`PYLON053`, `PYLON055`–`PYLON058`, `PYLON072`: state-set integrity for `initial:`/`terminal:` and triples, duplicate-state detection, reachability, dead non-terminal states, terminal states with outgoing transitions, and duplicate `(from, event)` pairs). Code mismatches block under `--parity`. External `pylon-ext-<name>` plugins serve languages the binary does not ship.
+- **Guard**: Declaration and graph errors block on every lint (`PYLON053`, `PYLON055`–`PYLON058`, `PYLON072`: state-set integrity for `initial:`/`terminal:` and triples, duplicate-state detection, reachability, dead non-terminal states, terminal states with outgoing transitions, and duplicate `(from, event)` pairs). Code mismatches block whenever the project source is registered; declaring the machine is the opt-in. External `pylon-ext-<name>` plugins serve languages the binary does not ship.
 
 #### Review packets (`pylon review-brief`)
 
@@ -386,9 +380,6 @@ The cards above cover the systems with commands and grades. The rest of the ledg
 | `pylons-docs/` | Reference pages that travel with the ledger: the adoption guide, the parity language spec, and the `pylons.yaml` schema. | Everyone |
 | `manifests/` | Compiled JSON artifacts the CLI emits and CI checks. | Tooling |
 
-### 3.6 Structural code search
-
-`pylon aroma` answers a question the map cannot: which functions already do something like this, and what code do they carry with them? It indexes the corpus into featurized parse trees, finds the methods that structurally resemble a query, then clusters them and returns the code they share, with each line labeled. The query is the changed lines of a diff, a snippet, or a file range. Zero model calls, deterministic, advisory. The algorithm is the Aroma paper (OOPSLA 2019), ported from its reference implementation and pinned by differential goldens; the design record lives in the archive.
 
 ## 4. The loop
 

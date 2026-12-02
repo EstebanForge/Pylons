@@ -6,7 +6,6 @@ package config
 import (
 	"errors"
 	"maps"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,7 +41,6 @@ type Config struct {
 	Exclude             []string          `yaml:"exclude"`
 	StrictProofs        bool              `yaml:"strict_proofs"`
 	RequireRollbackNote bool              `yaml:"require_rollback_note"`
-	MinProofCoverage    *float64          `yaml:"min_proof_coverage"`
 	// Receipts opts the ledger into the serve-time audit trail at
 	// _pylon/receipt.jsonl. Ledger-scoped: the trail exists no matter
 	// which machine served.
@@ -136,6 +134,17 @@ func ParseBytes(data []byte) (Config, error) {
 	if err := yaml.Unmarshal(data, &generic); err != nil {
 		return cfg, err
 	}
+	// The knob surface is closed: an unknown key must fail rather than
+	// silently disable a check the operator thought they had configured.
+	known := map[string]bool{}
+	for _, key := range knownConfigKeys() {
+		known[key] = true
+	}
+	for key := range generic {
+		if !known[key] {
+			return cfg, errors.New("unknown key " + key + " in manifests/pylons.yaml")
+		}
+	}
 	if raw, ok := generic["parity"]; ok {
 		m, ok := raw.(map[string]any)
 		if !ok {
@@ -200,12 +209,6 @@ func ParseBytes(data []byte) (Config, error) {
 	}
 	if cfg.NoVerify != "" && cfg.NoVerify != "deny" && cfg.NoVerify != "allow" {
 		return cfg, errors.New("no_verify: must be 'deny' or 'allow', got " + cfg.NoVerify)
-	}
-	if cfg.MinProofCoverage != nil {
-		v := *cfg.MinProofCoverage
-		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 1 {
-			return cfg, errors.New("min_proof_coverage: must be between 0.0 and 1.0")
-		}
 	}
 	if cfg.Generate != nil {
 		for _, g := range *cfg.Generate {
@@ -292,4 +295,10 @@ func (c Config) ProjectPath(root, alias string) string {
 // ref: to pin reads to a committed tree instead.
 func (c Config) ProjectRef(alias string) string {
 	return c.Projects[alias].Ref
+}
+
+// knownConfigKeys is the closed knob surface of manifests/pylons.yaml.
+// closed_schema_test.go pins it to the Config struct tags.
+func knownConfigKeys() []string {
+	return []string{"version", "projects", "exclude", "no_verify", "strict_proofs", "require_rollback_note", "generate", "schemes", "extensions", "protocols", "parity", "receipts", "decision_prefix"}
 }

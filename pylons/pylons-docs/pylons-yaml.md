@@ -15,7 +15,7 @@ tags: [reference, config, schema]
 
 ## Overview
 
-`manifests/pylons.yaml` is the one configuration file a ledger needs. It sits at the ledger root and is validated on every run: an unparsable file is reported as a finding, not silently ignored. The file maps the ledger's projects to their code, selects language extensions, and binds protocol names.
+`manifests/pylons.yaml` is the one configuration file a ledger needs. It sits at the ledger root and is validated on every run: an unparsable file is reported as a finding, not silently ignored, and an unknown key is a load error, never a silently disabled check. The top-level knob surface is closed (the per-project subtree under `projects.<name>` stays permissive today): `version`, `projects`, `exclude`, `no_verify`, `strict_proofs`, `require_rollback_note`, `generate`, `schemes`, `extensions`, `protocols`, `parity`, `receipts`, and `decision_prefix`. The file maps the ledger's projects to their code, selects language extensions, and binds protocol names.
 
 ## Full example
 
