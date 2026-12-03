@@ -80,7 +80,7 @@ Track counts and paths across phases:
    - Flag `in-progress` plans with no trace (`PYLON027`) or stale `repo://alias@branch/` mentions (`PYLON037`).
 2. **Decisions (`decisions/`)**:
    - Verify `accepted` decisions use `DNNNN-slug.md` filenames (`PYLON010`).
-   - Move `superseded` or `deprecated` decisions to `decisions/archive/`.
+   - Delete a decision its successor supersedes; the successor carries `supersedes:` naming the old file, and the deletion rides the successor's change (`PYLON074`).
 3. **Conventions, Audits, and Investigations**:
    - Move `superseded` conventions to `conventions/archive/`.
    - Check audit docs in `investigations/` for overdue `reaudit:` dates (`PYLON026`) and valid finding row statuses (`PYLON018`).
