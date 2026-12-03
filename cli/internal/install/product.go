@@ -49,7 +49,7 @@ var docZones = []string{
 
 var productKeepers = []string{
 	"packages/archive", "plans/archive", "plans/proposals",
-	"decisions/proposals", "decisions/archive",
+	"decisions/proposals",
 	"conventions/proposals", "conventions/archive",
 	"quirks/archive",
 	"domain/entities", "domain/archive",

@@ -17,7 +17,7 @@ Run this protocol periodically (weekly or monthly) to keep Pylons (`{{.Root}}`) 
 - **Code is truth**: Verify every claim, symbol, route, CLI command, event, schema, and file path against source code on each project's configured base branch (`ref:` in `pylons.yaml` or package frontmatter, defaulting to `main`), never against other docs or unverified `status: shipped` claims.
 - **Self-contained paths**: Run all checks via `{{.Bin}}`.
 - **Closed vocabularies**: Follow `pylon://manifests/vocabulary.json` for `status:`, `remediation:`, `guard:`, and folder placement.
-- **Immutable decisions**: Never edit accepted decision bodies or renumber `DNNNN-*` files. When superseding or deprecating, update only `status:` and move to `decisions/archive/`.
+- **Immutable decisions**: Never edit accepted decision bodies or renumber `DNNNN-*` files. To supersede: write the new decision with `supersedes:` naming the old one, then delete the old file in the same change. Git keeps the history; the tree keeps only the live truth.
 - **ASD-STE100**: Every scanned `.md` file you create or edit must pass ASD-STE100 (active voice, present tense, <= 20 words per procedural sentence, <= 25 words per descriptive sentence, no suppression markers).
 - **URI schemes**: Use `repo://<alias>[@<branch>]/<path>` and `pylon://<path>` per `AGENTS.md`, never local machine paths.
 - **Stage before `--changed`**: `{{.Bin}} lint --changed` ignores untracked files. Stage new docs with `git add` before running `--changed`.
@@ -28,7 +28,7 @@ Run this protocol periodically (weekly or monthly) to keep Pylons (`{{.Root}}`) 
 | Zone | Owning Phase | Verification Source | Lifecycle / Archive Rule |
 |---|---|---|---|
 | `plans/`, `proposals/` | Phase 2 | PRs, base branch, `{{.Bin}} contract` | `shipped` / `abandoned` move to `plans/archive/` |
-| `decisions/`, `decisions/proposals/` | Phase 2 | Live architecture and code | `superseded` / `deprecated` move to `decisions/archive/` |
+| `decisions/`, `decisions/proposals/` | Phase 2 | Live architecture and code | Superseded decisions are deleted in the successor's change; no archive |
 | `conventions/`, `conventions/proposals/` | Phase 2 | Tooling, CI, codebase patterns | `superseded` move to `conventions/archive/` |
 | `investigations/` | Phase 2 | Fix commits and live code | `resolved` / `abandoned` move to `investigations/archive/` |
 | `tickets/` | Phase 2 | Local work items and plans | `done` / `wontfix` move to `tickets/archive/` |

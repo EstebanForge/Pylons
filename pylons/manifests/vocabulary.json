@@ -23,9 +23,7 @@
     ],
     "decisions": [
       "proposed",
-      "accepted",
-      "superseded",
-      "deprecated"
+      "accepted"
     ],
     "investigations": [
       "active",
@@ -107,16 +105,9 @@
     },
     "decisions": {
       "proposed": [
-        "accepted",
-        "superseded",
-        "deprecated"
+        "accepted"
       ],
-      "accepted": [
-        "superseded",
-        "deprecated"
-      ],
-      "superseded": [],
-      "deprecated": []
+      "accepted": []
     },
     "investigations": {
       "active": [

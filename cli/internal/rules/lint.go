@@ -553,6 +553,11 @@ func scanInvalidationSweep(docs []corpusDoc) []report.Finding {
 	}
 	for _, d := range docs {
 		if successor, isSuperseded := supersededSet[d.rel]; isSuperseded && !strings.Contains(d.rel, "/archive/") {
+			if d.meta.Type == "decision" {
+				out = append(out, advisoryFinding("PYLON066", d.rel, 1,
+					"superseded by "+successor+" but still lives in the tree; delete it in the successor's change, git keeps the history"))
+				continue
+			}
 			out = append(out, advisoryFinding("PYLON066", d.rel, 1, "superseded by "+successor+" but still lives outside an archive folder; recall keeps serving the dead conclusion"))
 		}
 	}
@@ -682,7 +687,7 @@ var allowedStatuses = map[string][]string{
 	"proposals":      {"proposed"},
 	"plans":          {"proposed", "accepted", "in-progress", "paused", "shipped", "abandoned"},
 	"conventions":    {"proposed", "accepted", "enforced", "superseded"},
-	"decisions":      {"proposed", "accepted", "superseded", "deprecated"},
+	"decisions":      {"proposed", "accepted"},
 	"investigations": {"active", "resolved", "abandoned", "superseded", "withdrawn", "retired"},
 	"packages":       {"active", "deprecated", "retired"},
 	"references":     {"active", "superseded", "retired"},
@@ -708,8 +713,6 @@ func statusMatchesFolder(rootZone, rel, status string) bool {
 		switch status {
 		case "proposed":
 			return inProposals
-		case "superseded", "deprecated":
-			return inArchive
 		default:
 			return !inArchive && !inProposals
 		}

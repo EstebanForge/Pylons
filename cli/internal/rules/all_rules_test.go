@@ -47,6 +47,19 @@ supersedes: [D9999-missing.md]
 
 Supersedes missing.
 `)
+	// An accepted decision may name a deleted predecessor; a proposal
+	// must still name a live doc, so the typo check fires on the proposal.
+	mustWrite(t, filepath.Join(kb, "decisions/proposals/D0002-pending.md"), `---
+title: "Pending"
+type: decision
+status: proposed
+supersedes: [D9999-also-missing.md]
+---
+
+# Pending
+
+Supersedes missing.
+`)
 	// Orphan doc with no incoming links
 	mustWrite(t, filepath.Join(kb, "references/orphan.md"), `---
 title: "Orphan"

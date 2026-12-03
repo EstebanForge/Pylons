@@ -89,3 +89,9 @@ curl -fsSL ... | bash -s -- --bin-only path/to/ledger
 ```
 
 `--bin-only` needs an existing directory. It strips the tarball's `bin/` into the ledger's `bin/` and stops; it never scaffolds, initializes git, or touches hooks. Gate hooks are thin shims that call `bin/pylon`, so a binary swap is enough.
+
+## 9. Migrating decision archives
+
+Releases after 1.0.2 drop the decisions archive flow. The `decisions/` status vocabulary is `proposed` and `accepted` only, and a superseding decision deletes its predecessor in the same change that adds it.
+
+If your ledger has a `decisions/archive/` folder, delete the files in it; git keeps the history. Decisions still carrying `status: superseded` or `status: deprecated` fail lint until they are gone.

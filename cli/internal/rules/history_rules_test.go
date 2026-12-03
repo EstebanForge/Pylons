@@ -85,7 +85,31 @@ func TestHistoryRulesAcceptedDecision(t *testing.T) {
 		}
 	})
 
-	t.Run("superseding move to archive with status and updated bump passes", func(t *testing.T) {
+	t.Run("superseding delete with successor in same change passes", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		runHistoryGit(t, dir, "rm", "decisions/ADR-0001-choice.md")
+		writeHistoryFile(t, dir, "decisions/ADR-0002-choice.md", "---\ntitle: \"Choice II\"\nstatus: accepted\ncreated: 2026-02-01\nupdated: 2026-02-01\nsupersedes: [decisions/ADR-0001-choice.md]\n---\n\nWe chose Y instead, because X broke.\n")
+		runHistoryGit(t, dir, "add", "decisions/ADR-0002-choice.md")
+
+		fs := HistoryRulesIndex(dir)
+		if len(fs) != 0 {
+			t.Fatalf("expected no findings, got %+v", fs)
+		}
+	})
+
+	t.Run("superseding delete with slug successor passes", func(t *testing.T) {
+		dir := initHistoryTestRepo(t)
+		runHistoryGit(t, dir, "rm", "decisions/ADR-0001-choice.md")
+		writeHistoryFile(t, dir, "decisions/ADR-0002-choice.md", "---\ntitle: \"Choice II\"\nstatus: accepted\ncreated: 2026-02-01\nupdated: 2026-02-01\nsupersedes: [ADR-0001-choice]\n---\n\nWe chose Y instead, because X broke.\n")
+		runHistoryGit(t, dir, "add", "decisions/ADR-0002-choice.md")
+
+		fs := HistoryRulesIndex(dir)
+		if len(fs) != 0 {
+			t.Fatalf("expected no findings, got %+v", fs)
+		}
+	})
+
+	t.Run("superseding move to archive fires PYLON074", func(t *testing.T) {
 		dir := initHistoryTestRepo(t)
 		if err := os.MkdirAll(filepath.Join(dir, "decisions", "archive"), 0o755); err != nil {
 			t.Fatal(err)
@@ -95,8 +119,8 @@ func TestHistoryRulesAcceptedDecision(t *testing.T) {
 		runHistoryGit(t, dir, "add", "decisions/archive/ADR-0001-choice.md")
 
 		fs := HistoryRulesIndex(dir)
-		if len(fs) != 0 {
-			t.Fatalf("expected no findings, got %+v", fs)
+		if !hasForcedRule(fs, "PYLON074") {
+			t.Fatalf("expected FORCED PYLON074, got %+v", fs)
 		}
 	})
 

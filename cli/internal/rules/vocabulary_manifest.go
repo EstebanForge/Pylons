@@ -87,10 +87,8 @@ var statusTransitions = map[string]map[string][]string{
 		"superseded": {},
 	},
 	"decisions": {
-		"proposed":   {"accepted", "superseded", "deprecated"},
-		"accepted":   {"superseded", "deprecated"},
-		"superseded": {},
-		"deprecated": {},
+		"proposed": {"accepted"},
+		"accepted": {},
 	},
 	"investigations": {
 		"active":     {"resolved", "abandoned", "superseded", "withdrawn", "retired"},

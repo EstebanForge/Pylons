@@ -163,6 +163,12 @@ func checkPackageDependencies(docs []corpusDoc) []report.Finding {
 func checkSupersessionLinks(kbRoot string, docs []corpusDoc) []report.Finding {
 	var out []report.Finding
 	for _, d := range docs {
+		// An accepted decision's predecessor is deleted in the successor's
+		// change, so its supersedes target legitimately no longer exists;
+		// only a proposal must still name a live doc.
+		if d.meta.Type == "decision" && d.meta.Status != "proposed" {
+			continue
+		}
 		dir := filepath.Dir(filepath.Join(kbRoot, filepath.FromSlash(d.rel)))
 		for _, sup := range d.meta.Supersedes {
 			sup = strings.TrimSpace(sup)

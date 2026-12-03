@@ -9,7 +9,7 @@ Pylons stores shared architectural context, domain knowledge, and decisions. Kee
 | `manifests/` | `pylons.yaml` (the knob surface: closed keys, unknown keys fail) plus generated `rules.json`, `packages.json`, `vocabulary.json`, `ratchet.json`, `baseline.json`. Never hand-edit the generated files. |
 | `plans/` | Active and archived plans (`plans/archive/`). Accepted plans carry typed `contract:` entries checked against code. |
 | `quirks/` | One trap per document: Symptom, Cause, Resolution. Bodies are append-only under the history law. |
-| `decisions/` | Architecture decision records (`decisions/proposals/` for drafts, `decisions/archive/` for superseded). |
+| `decisions/` | Architecture decision records (`decisions/proposals/` for drafts). Superseded decisions are deleted in the successor's change; no archive. |
 | `conventions/` | Enforced team conventions; `enforced` ones must carry `enforced_by:`. |
 | `domain/` | Entity documents (`domain/entities/`) and machine state charts; the map the engine links and checks. |
 | `packages/` | Package manifests: what each component does, `depends_on:`, protected globs, exposes. |
@@ -34,9 +34,9 @@ Pylons documents reference files with URI schemes, never machine paths.
 1. **Check before coding.** Run `pylon check <paths...>`, add `--plan <plan>` when you work that plan, or scan `plans/` for overlapping contracts.
 2. **Use templates.** Scaffold new documents with `pylon new` or from `templates/`. Preserve frontmatter fields.
 3. **Define typed contracts.** Contract entries require `kind` and `id`. Core kinds: `file`, `glob`, `symbol`, `route`, `cli`, `event`, `schema`, `tla`, `lean`. Enabled extensions in `manifests/pylons.yaml` add language kinds (`go-symbol`, `rust-item`, `ts-export`, `py-symbol`, `php-symbol`, `wp-hook`); `js-export`, and more; `pylon extensions schema` lists what your ledger enables.
-4. **Keep decisions immutable in meaning.** A direction change means a new decision that supersedes the old one. Controlled-language reflow is legal: every old word must survive, in order; deletions and reordering fire `PYLON074`.
+4. **Keep decisions immutable in meaning.** A direction change means a new decision with `supersedes:` naming the old one, and the old file deleted in that same change. Controlled-language reflow is legal: every old word must survive, in order; deletions and reordering fire `PYLON074`.
 5. **Keep quirks append-only.** Append new observations at the end. Sentence splits, link wraps, and new sections may carry the old words forward; removing or reordering them fires `PYLON075`.
-6. **Change statuses with the command.** `pylon status <doc> <new-status>` validates the transition against the vocabulary and archives terminal documents; hand-editing `status:` risks an illegal edge.
+6. **Change statuses with the command.** `pylon status <doc> <new-status>` validates the transition against the vocabulary and moves documents the vocabulary places elsewhere; hand-editing `status:` risks an illegal edge.
 7. **Use Simplified Technical English (ASD-STE100).** Write direct technical English. Limit procedural sentences to 20 words and descriptive sentences to 25 words. Use active voice and present tense.
 8. **Use closed vocabularies.** Frontmatter `status:` accepts only the values listed in `manifests/vocabulary.json`.
 9. **Honor check grades.** `FORCED` (exit 1) stops work. `ADVISORY` (exit 0) informs and lets work proceed.
@@ -53,7 +53,7 @@ Pylons documents reference files with URI schemes, never machine paths.
 - `pylon context --graph <package> [--depth N]` - compare a package's actual import graph against its declared `depends_on`.
 - `pylon context --slice <plan> [--format=human|json]` - render the slice of the map one plan touches.
 - `pylon staleness [--package <pkg>] [--fix]` - find documents past their zone's age gate.
-- `pylon status <doc-path> <new-status> [--format=human|json]` - apply a legal status transition; archives terminal documents.
+- `pylon status <doc-path> <new-status> [--format=human|json]` - apply a legal status transition; moves documents the vocabulary places elsewhere.
 - `pylon machine export <entity> --format tla [--out <path>]` - export a domain machine's state chart as a deterministic TLA+ skeleton.
 - `pylon review plan <path>` - judge one plan's structure and contract entries.
 - `pylon review postmortem [path] [--check-sources]` - judge quirk postmortems and verify their cited sources.

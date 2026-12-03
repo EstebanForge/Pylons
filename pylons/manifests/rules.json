@@ -115,8 +115,8 @@
     "id": "PYLON019",
     "name": "supersession_link_broken",
     "severity": "error",
-    "description": "Document supersedes: target does not exist.",
-    "fix_hint": "Fix the superseded path or slug."
+    "description": "A proposed decision names a supersedes: target that does not exist.",
+    "fix_hint": "Fix the superseded path or slug; an accepted decision may name a deleted predecessor."
   },
   {
     "id": "PYLON020",
@@ -431,7 +431,7 @@
     "name": "superseded_not_archived",
     "severity": "advisory",
     "description": "Another document supersedes this one, but it still lives outside an archive folder, so search and map keep serving the dead conclusion.",
-    "fix_hint": "Move the doc to its zone's archive folder (pylon status does the rename)."
+    "fix_hint": "Decisions: delete the doc in the successor's change, git keeps the history. Other zones: move it to the zone archive (pylon status does the rename)."
   },
   {
     "id": "PYLON067",
@@ -479,8 +479,8 @@
     "id": "PYLON074",
     "name": "decision_edited_in_place",
     "severity": "error",
-    "description": "An accepted decision was edited in place or deleted; only status, updated, archive location, and insert-only body reflow may change.",
-    "fix_hint": "Restore the accepted decision and write a superseding decision instead; controlled-language reflow may add words, never remove or reorder them."
+    "description": "An accepted decision was edited in place or deleted; only status and updated may change, plus insert-only body reflow, and deletion needs a superseding decision in the same change.",
+    "fix_hint": "Restore the accepted decision; to supersede, write the successor with supersedes: naming this file and delete it in that same change."
   },
   {
     "id": "PYLON075",

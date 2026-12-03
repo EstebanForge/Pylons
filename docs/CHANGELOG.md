@@ -12,6 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-03
 
+- Decisions drop the archive flow. The `decisions/` status vocabulary narrows to `proposed` and `accepted`; `pylon status` no longer moves decisions to `decisions/archive/`, and the scaffold stops shipping that folder. `PYLON074` allows deleting an accepted decision only in the change that adds its successor, and the successor must carry `supersedes:` naming the deleted file. `PYLON019` requires a live supersedes target from proposals only, because an accepted record names its deleted predecessor by design. `PYLON066` now tells decisions to delete, not to archive. Ledgers updating should delete their `decisions/archive/` files; git keeps the history.
 - 1.0.2: `check` attributes relative targets through the working directory: `src/x.go` inside a project checkout scopes to that project, so a bare `contract.editing` glob like `src/**` no longer fires across projects. A directory inside no project keeps the ledger-relative reading.
 
 ## 2026-12-02

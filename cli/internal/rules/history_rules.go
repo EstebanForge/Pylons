@@ -125,6 +125,26 @@ func isHistoryTrackedMarkdown(rel string) bool {
 
 func evaluateHistoryEntries(entries []historyDiffEntry, readOld, readNew func(string) (string, error)) []report.Finding {
 	var findings []report.Finding
+	// Supersedes refs declared by decisions added in the same diff. A
+	// successor that names its predecessor sanctions deleting it: the
+	// tree keeps only the live truth, git keeps the history.
+	var successorRefs []string
+	for _, e := range entries {
+		if e.status != "A" {
+			continue
+		}
+		if zone, _, _ := strings.Cut(e.newPath, "/"); zone != "decisions" || !isHistoryTrackedMarkdown(e.newPath) {
+			continue
+		}
+		content, err := readNew(e.newPath)
+		if err != nil {
+			continue
+		}
+		var meta resolve.DocMeta
+		if resolve.ParseDocMeta(content, &meta) {
+			successorRefs = append(successorRefs, meta.Supersedes...)
+		}
+	}
 	for _, e := range entries {
 		if e.status == "A" || strings.HasPrefix(e.status, "C") {
 			continue
@@ -143,9 +163,9 @@ func evaluateHistoryEntries(entries []historyDiffEntry, readOld, readNew func(st
 		oldZone, _, _ := strings.Cut(e.oldPath, "/")
 
 		if e.status == "D" {
-			if okOld && oldZone == "decisions" && oldMeta.Status == "accepted" {
+			if okOld && oldZone == "decisions" && oldMeta.Status == "accepted" && !supersedesSanctions(e.oldPath, successorRefs) {
 				findings = append(findings, errFinding("PYLON074", e.oldPath, 1,
-					"accepted decision was deleted or heavily rewritten; supersede instead"))
+					"accepted decision was deleted without a superseding decision in the same change; add the successor with supersedes: naming this file"))
 			}
 			if oldZone == "quirks" {
 				findings = append(findings, errFinding("PYLON075", e.oldPath, 1,
@@ -173,7 +193,7 @@ func evaluateHistoryEntries(entries []historyDiffEntry, readOld, readNew func(st
 		if okOld && oldZone == "decisions" && oldMeta.Status == "accepted" {
 			if !decisionEditAllowed(e.oldPath, e.newPath, oldContent, newContent) {
 				findings = append(findings, errFinding("PYLON074", e.newPath, 1,
-					"accepted decision was edited in place; only status, updated, and archive location may change"))
+					"accepted decision was edited in place; only status and updated may change, plus insert-only body reflow"))
 			}
 		}
 
@@ -205,7 +225,7 @@ func isLegacyRepair(zone, from, to string) bool {
 }
 
 func decisionEditAllowed(oldPath, newPath, oldContent, newContent string) bool {
-	if oldPath != newPath && !strings.HasPrefix(newPath, "decisions/archive/") {
+	if oldPath != newPath {
 		return false
 	}
 	oldBody := strings.TrimRight(resolve.WithoutFrontMatter(oldContent), "\r\n")
@@ -238,6 +258,30 @@ func decisionEditAllowed(oldPath, newPath, oldContent, newContent string) bool {
 		}
 	}
 	return reflect.DeepEqual(oldMap, newMap)
+}
+
+// supersedesSanctions reports whether any successor supersedes ref
+// names the deleted decision. Refs may be zone-relative paths, bare
+// file names, or slugs without the .md suffix, mirroring the resolution
+// order the supersedes link check accepts.
+func supersedesSanctions(oldRel string, refs []string) bool {
+	oldRel = filepath.ToSlash(oldRel)
+	oldStem := strings.TrimSuffix(oldRel, ".md")
+	zone, _, _ := strings.Cut(oldRel, "/")
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		ref = strings.TrimSuffix(filepath.ToSlash(ref), ".md")
+		if ref == oldRel || ref == oldStem {
+			return true
+		}
+		if filepath.ToSlash(filepath.Join(zone, ref)) == oldStem {
+			return true
+		}
+	}
+	return false
 }
 
 func parseRawFrontMatterMap(content string) (map[string]any, bool) {
