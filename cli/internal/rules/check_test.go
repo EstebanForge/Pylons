@@ -72,6 +72,29 @@ func chdirTmp(t *testing.T, dir string) func() {
 	}
 }
 
+// componentPlanDoc is an accepted plan that declares components plus a
+// raw editing list, for bare-glob scoping tests.
+func componentPlanDoc(components, editing string) string {
+	return `---
+title: "Plan"
+type: plan
+status: accepted
+created: 2026-11-23
+updated: 2026-11-23
+owners:
+  - Pylons
+components: ` + components + `
+contract:
+  stable: []
+  unstable: []
+  editing:
+` + editing + `
+---
+
+# Plan
+`
+}
+
 // activePlanDoc is an accepted plan whose editing and unstable sets are
 // the declared scope of its author.
 func activePlanDoc(editing, unstable string) string {
@@ -139,6 +162,93 @@ func TestCheckForOwnPlanSparesNoOtherPlan(t *testing.T) {
 	}
 	if findings[0].File != "proposals/other.md" {
 		t.Fatalf("finding anchored to %s, want proposals/other.md", findings[0].File)
+	}
+}
+
+// A relative target run inside a project checkout attributes to that
+// project: `pylon check src/x.go` inside a checkout means that checkout.
+func TestNormalizeCheckTargetRelativeAttributesThroughProjectCwd(t *testing.T) {
+	tmp := t.TempDir()
+	app := filepath.Join(tmp, "app")
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{Projects: map[string]config.ProjectConfig{
+		"app": {Path: app},
+	}}
+	restore := chdirTmp(t, app)
+	defer restore()
+	nt := normalizeCheckTarget(tmp, "src/x.go", cfg)
+	if nt.alias != "app" || nt.path != "src/x.go" {
+		t.Fatalf("relative target inside a project cwd: alias=%q path=%q, want app src/x.go", nt.alias, nt.path)
+	}
+}
+
+// Outside every registered project a relative target keeps the legacy
+// ledger-relative reading: no attribution, no scoping change.
+func TestNormalizeCheckTargetRelativeFallsBackOutsideProjects(t *testing.T) {
+	tmp := t.TempDir()
+	restore := chdirTmp(t, tmp)
+	defer restore()
+	nt := normalizeCheckTarget(tmp, "src/x.go", config.Config{})
+	if nt.alias != "" || nt.path != "src/x.go" {
+		t.Fatalf("relative target outside projects: alias=%q path=%q, want empty alias", nt.alias, nt.path)
+	}
+}
+
+// writeComponentPlanLedger maps one project and two accepted plans: mine
+// edits repo://app/src/mine.go, foreign edits src/** for another component.
+func writeComponentPlanLedger(t *testing.T) string {
+	t.Helper()
+	kb := t.TempDir()
+	mustWrite(t, filepath.Join(kb, "manifests/pylons.yaml"), "version: 1\nprojects:\n  app:\n    path: app\n")
+	mustWrite(t, filepath.Join(kb, "proposals/mine.md"), componentPlanDoc("[app]", "    - repo://app/src/mine.go"))
+	mustWrite(t, filepath.Join(kb, "proposals/foreign.md"), componentPlanDoc("[other]", "    - src/**"))
+	return kb
+}
+
+// A bare editing glob from a plan for another component must not stop a
+// relative target that attribution places inside a different component.
+// The bare glob is scoped to the plan's components, same as a repo:// glob.
+func TestCheckForRelativeTargetScopedToPlanComponents(t *testing.T) {
+	kb := writeComponentPlanLedger(t)
+	app := filepath.Join(kb, "app")
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	restore := chdirTmp(t, app)
+	defer restore()
+
+	findings, err := CheckFor(kb, "proposals/mine.md", []string{"src/mine.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasRule(findings, "PYLON-CHECK-EDITING") || hasRule(findings, "PYLON-CHECK-UNSTABLE") {
+		t.Fatalf("a bare glob of a foreign-component plan must not fire on an attributed target, got %v", ruleIDs(findings))
+	}
+}
+
+// Attribution must not over-suppress: the same bare glob still fires when
+// the plan's components name the project the cwd sits in.
+func TestCheckForRelativeTargetCollidesInsideOwningComponent(t *testing.T) {
+	kb := writeComponentPlanLedger(t)
+	mustWrite(t, filepath.Join(kb, "proposals/foreign.md"), componentPlanDoc("[app]", "    - src/**"))
+	app := filepath.Join(kb, "app")
+	if err := os.MkdirAll(app, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	restore := chdirTmp(t, app)
+	defer restore()
+
+	findings, err := CheckFor(kb, "proposals/mine.md", []string{"src/mine.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := ruleIDs(findings); ids["PYLON-CHECK-EDITING"] != 1 || len(findings) != 1 {
+		t.Fatalf("want exactly one editing finding inside the owning component, got %v", ruleIDs(findings))
+	}
+	if findings[0].File != "proposals/foreign.md" {
+		t.Fatalf("finding anchored to %s, want proposals/foreign.md", findings[0].File)
 	}
 }
 

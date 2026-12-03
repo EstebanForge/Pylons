@@ -211,6 +211,16 @@ func normalizeCheckTarget(kbRoot, raw string, cfg config.Config) normalizedTarge
 			return normalizedTarget{alias: alias, path: rel}
 		}
 	}
+	// A relative target attributes through the caller's working directory
+	// when that directory sits inside a registered project: the natural
+	// reading of `pylon check src/x.go` inside a checkout is that checkout.
+	// Without this, bare contract.editing globs such as `src/**` scope to
+	// no component and fire across every project.
+	if wd, err := os.Getwd(); err == nil {
+		if alias, rel := attributeToProject(kbRoot, filepath.Join(wd, raw), cfg); alias != "" {
+			return normalizedTarget{alias: alias, path: rel}
+		}
+	}
 	clean := filepath.ToSlash(filepath.Clean(strings.TrimPrefix(raw, "/")))
 	return normalizedTarget{path: clean}
 }
