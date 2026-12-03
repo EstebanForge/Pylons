@@ -12,7 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-03
 
-- `check` attributes relative targets through the working directory: `src/x.go` inside a project checkout scopes to that project, so a bare `contract.editing` glob like `src/**` no longer fires across projects. A directory inside no project keeps the ledger-relative reading.
+- 1.0.2: `check` attributes relative targets through the working directory: `src/x.go` inside a project checkout scopes to that project, so a bare `contract.editing` glob like `src/**` no longer fires across projects. A directory inside no project keeps the ledger-relative reading.
 
 ## 2026-12-02
 
