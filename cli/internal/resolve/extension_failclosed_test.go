@@ -35,7 +35,10 @@ func TestExternalExtensionFailClosed(t *testing.T) {
 		}
 		bin := filepath.Join(extDir, "pylon-ext-big")
 		// Emit valid JSON followed by padding past maxExtStdoutBytes (64 KiB).
-		script := "#!/bin/sh\nprintf '{\"resolved\":true,\"detail\":\"ok\"}'\ndd if=/dev/zero bs=1024 count=70 2>/dev/null | tr '\\0' ' '\n"
+		// One printf of a static string, no pipeline: the engine's 5s
+		// fail-closed deadline must not race process startup under load.
+		padding := strings.Repeat("x", 72*1024)
+		script := "#!/bin/sh\nprintf '%s' '{\"resolved\":true,\"detail\":\"ok\"}" + padding + "'\n"
 		if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
