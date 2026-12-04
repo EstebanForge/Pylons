@@ -10,6 +10,10 @@ updated: 2026-12-03
 
 Notable changes to the Pylons format and `pylon` CLI.
 
+## 2026-12-04
+
+- 1.0.4: `pylon context` names the quiet miss. When the human output renders no quirk guardrails but the ledger holds active quirks, one deterministic line states the active count and the likely cause (targets without `repo://` attribution) and points at `pylon search`. JSON, SARIF, and receipts are unchanged.
+
 ## 2026-12-03
 
 - 1.0.3: Decisions drop the archive flow. The `decisions/` status vocabulary narrows to `proposed` and `accepted`; `pylon status` no longer moves decisions to `decisions/archive/`, and the scaffold stops shipping that folder. `PYLON074` allows deleting an accepted decision only in the change that adds its successor, and the successor must carry `supersedes:` naming the deleted file. `PYLON019` requires a live supersedes target from proposals only, because an accepted record names its deleted predecessor by design. `PYLON066` now tells decisions to delete, not to archive. Ledgers updating should delete their `decisions/archive/` files; git keeps the history.

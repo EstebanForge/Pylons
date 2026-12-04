@@ -586,6 +586,10 @@ func run(args []string) int {
 			for _, q := range guardrails {
 				fmt.Printf("  quirk: %s\n", q)
 			}
+		} else if format == report.FormatHuman {
+			if n := rules.QuirkCount(kbRoot); n > 0 {
+				fmt.Printf("%d active quirks; none matched these targets (no repo:// attribution?); see pylon search\n", n)
+			}
 		}
 		return 0
 

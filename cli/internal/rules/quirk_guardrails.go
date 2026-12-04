@@ -77,6 +77,12 @@ func QuirkGuardrails(kbRoot string, targets []string) []string {
 	return slices.Compact(out)
 }
 
+// QuirkCount returns the number of active top-level quirk documents.
+// Archive subtrees are excluded, matching QuirkGuardrails's guard set.
+func QuirkCount(kbRoot string) int {
+	return len(quirkDocs(resolve.EvalRoot(kbRoot)))
+}
+
 // ledgerBranch reads the checked-out branch from the git HEAD ref.
 // No repository, a detached HEAD, or an unreadable HEAD yields "": a
 // branch-pinned source can then never match, which fails closed.
