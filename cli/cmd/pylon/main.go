@@ -1493,10 +1493,11 @@ func cmdProtocol(kbRoot, name, overrideFlag string) int {
 		bin = exe
 	}
 	out, err := protocols.Render(name, protocols.Data{
-		Root:       kbRoot,
-		Bin:        bin,
-		Extensions: cfg.Extensions,
-		Projects:   projects,
+		Root:           kbRoot,
+		Bin:            bin,
+		DecisionPrefix: cfg.DecisionPrefixOrDefault(),
+		Extensions:     cfg.Extensions,
+		Projects:       projects,
 	}, override)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pylon: %v\n", err)

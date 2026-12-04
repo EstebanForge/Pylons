@@ -28,10 +28,22 @@ func TestListAndRenderEmbeddedReflect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render(reflect) failed: %v", err)
 	}
-	for _, want := range []string{"Reflection Time", "/tmp/kb", "core-api", "go, typescript", "./bin/pylon lint"} {
+	for _, want := range []string{"Reflection Time", "/tmp/kb", "core-api", "go, typescript", "./bin/pylon lint", "DNNNN-slug.md"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected rendered reflect to contain %q", want)
 		}
+	}
+
+	customPrefix, err := Render("reflect", Data{
+		Root:           "/tmp/kb",
+		Bin:            "./bin/pylon",
+		DecisionPrefix: "A",
+	}, "")
+	if err != nil {
+		t.Fatalf("Render(reflect, custom prefix) failed: %v", err)
+	}
+	if !strings.Contains(customPrefix, "ANNNN-slug.md") || strings.Contains(customPrefix, "DNNNN-slug.md") {
+		t.Errorf("expected custom DecisionPrefix A in rendered reflect")
 	}
 }
 

@@ -165,8 +165,15 @@ func Lint(kbRoot string, opts LintOptions) []report.Finding {
 			return nil
 		}
 		if opts.Fix {
-			if moved := tryFixFolderMismatch(kbRoot, rel, content); moved != "" {
+			if moved, rebased := tryFixFolderMismatch(kbRoot, rel, content); moved != "" {
 				rel = moved
+				content = rebased
+				p = filepath.Join(kbRoot, filepath.FromSlash(rel))
+			}
+			if fixed, changed := fixBrokenRelativeLinks(kbRoot, rel, content); changed {
+				if err := os.WriteFile(p, []byte(fixed), 0o644); err == nil {
+					content = fixed
+				}
 			}
 		}
 		findings = append(findings, lintDoc(kbRoot, rel, content, cfg, opts)...)
@@ -597,19 +604,30 @@ func stagedMarkdownFiles(kbRoot string) (map[string]bool, error) {
 	return set, nil
 }
 
-func tryFixFolderMismatch(kbRoot, rel, content string) string {
+func tryFixFolderMismatch(kbRoot, rel, content string) (string, string) {
 	var meta resolve.DocMeta
 	if !resolve.ParseDocMeta(content, &meta) {
-		return ""
+		return "", content
 	}
 	rootZone, _, _ := strings.Cut(rel, "/")
 	switch {
 	case rootZone == "plans" && (meta.Status == "shipped" || meta.Status == "abandoned"):
 	case rootZone == "tickets" && (meta.Status == "done" || meta.Status == "wontfix"):
 	default:
-		return ""
+		return "", content
 	}
-	return archiveToZone(kbRoot, rel, rootZone)
+	dstRel := archiveToZone(kbRoot, rel, rootZone)
+	if dstRel == "" {
+		return "", content
+	}
+	rebased := rebaseRelativeLinksOnMove(kbRoot, rel, dstRel, content)
+	if rebased != content {
+		dst := filepath.Join(kbRoot, filepath.FromSlash(dstRel))
+		if err := os.WriteFile(dst, []byte(rebased), 0o644); err == nil {
+			return dstRel, rebased
+		}
+	}
+	return dstRel, content
 }
 
 func archiveToZone(kbRoot, rel, rootZone string) string {

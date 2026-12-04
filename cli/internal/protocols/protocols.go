@@ -24,10 +24,11 @@ type ProjectInfo struct {
 
 // Data holds workspace context injected into protocol templates.
 type Data struct {
-	Root       string
-	Bin        string
-	Extensions []string
-	Projects   []ProjectInfo
+	Root           string
+	Bin            string
+	DecisionPrefix string
+	Extensions     []string
+	Projects       []ProjectInfo
 }
 
 var funcMap = template.FuncMap{
@@ -67,6 +68,9 @@ func List(kbRoot string) []string {
 func Render(name string, data Data, overridePath string) (string, error) {
 	if data.Bin == "" {
 		data.Bin = "pylon"
+	}
+	if data.DecisionPrefix == "" {
+		data.DecisionPrefix = "D"
 	}
 	var raw []byte
 	var err error

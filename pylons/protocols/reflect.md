@@ -17,7 +17,7 @@ Run this protocol periodically (weekly or monthly) to keep Pylons (`{{.Root}}`) 
 - **Code is truth**: Verify every claim, symbol, route, CLI command, event, schema, and file path against source code on each project's configured base branch (`ref:` in `pylons.yaml` or package frontmatter, defaulting to `main`), never against other docs or unverified `status: shipped` claims.
 - **Self-contained paths**: Run all checks via `{{.Bin}}`.
 - **Closed vocabularies**: Follow `pylon://manifests/vocabulary.json` for `status:`, `remediation:`, `guard:`, and folder placement.
-- **Immutable decisions**: Never edit accepted decision bodies or renumber `DNNNN-*` files. To supersede: write the new decision with `supersedes:` naming the old one, then delete the old file in the same change. Git keeps the history; the tree keeps only the live truth.
+- **Immutable decisions**: Never edit accepted decision bodies or renumber `{{.DecisionPrefix}}NNNN-*` files. To supersede: write the new decision with `supersedes:` naming the old one, then delete the old file in the same change. Git keeps the history; the tree keeps only the live truth.
 - **ASD-STE100**: Every scanned `.md` file you create or edit must pass ASD-STE100 (active voice, present tense, <= 20 words per procedural sentence, <= 25 words per descriptive sentence, no suppression markers).
 - **URI schemes**: Use `repo://<alias>[@<branch>]/<path>` and `pylon://<path>` per `AGENTS.md`, never local machine paths.
 - **Stage before `--changed`**: `{{.Bin}} lint --changed` ignores untracked files. Stage new docs with `git add` before running `--changed`.
@@ -79,7 +79,7 @@ Track counts and paths across phases:
    - Move `shipped` (with non-empty `artifact:`) and `abandoned` plans to `plans/archive/`.
    - Flag `in-progress` plans with no trace (`PYLON027`) or stale `repo://alias@branch/` mentions (`PYLON037`).
 2. **Decisions (`decisions/`)**:
-   - Verify `accepted` decisions use `DNNNN-slug.md` filenames (`PYLON010`).
+   - Verify `accepted` decisions use `{{.DecisionPrefix}}NNNN-slug.md` filenames (`PYLON010`).
    - Delete a decision its successor supersedes; the successor carries `supersedes:` naming the old file, and the deletion rides the successor's change (`PYLON074`).
 3. **Conventions, Audits, and Investigations**:
    - Move `superseded` conventions to `conventions/archive/`.

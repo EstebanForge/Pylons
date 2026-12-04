@@ -149,6 +149,7 @@ func ApplyStatus(kbRoot, docArg, newStatus, decisionPrefix string) (string, []re
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return "", nil, err
 		}
+		patched = rebaseRelativeLinksOnMove(kbRoot, rel, dstRel, patched)
 	}
 	if err := os.WriteFile(abs, []byte(patched), 0o644); err != nil {
 		return "", nil, err

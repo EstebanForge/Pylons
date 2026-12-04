@@ -3,7 +3,7 @@ title: "Pylons Changelog"
 type: meta
 status: active
 created: 2026-01-26
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Pylons Changelog
@@ -12,7 +12,7 @@ Notable changes to the Pylons format and `pylon` CLI.
 
 ## 2026-12-04
 
-- 1.0.4: `pylon context` names the quiet miss. When the human output renders no quirk guardrails but the ledger holds active quirks, one deterministic line states the active count and the likely cause (targets without `repo://` attribution) and points at `pylon search`. JSON, SARIF, and receipts are unchanged.
+- 1.0.4: `pylon context` names the quiet miss. When the human output renders no quirk guardrails but the ledger holds active quirks, one deterministic line states the active count and the likely cause (targets without `repo://` attribution) and points at `pylon search`. JSON, SARIF, and receipts are unchanged. `pylon status` and `pylon lint --fix` rebase relative document links when moving files across folders, and `lint --fix` repairs broken relative links after manual archive moves. `pylon reflect` and `pylon protocol` pass `decision_prefix` from `manifests/pylons.yaml` into `reflect.md`.
 
 ## 2026-12-03
 
